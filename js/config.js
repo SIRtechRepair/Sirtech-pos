@@ -13,6 +13,20 @@ const CFG = {
   moneda: "COP"
 };
 
+/* Datos legales fijos del vendedor para el contrato.
+   Se mantienen aquí para no repetirlos en cada venta. */
+const VENDEDOR_LEGAL = {
+  nombre: "Didier Sneider Isaza Rojas",
+  cedula: "1.116.493.053",
+  expedida: "Sabaneta, Antioquia"
+};
+
+/* Configuración de la fase de prueba del contrato. */
+const CONTRATO_CFG = {
+  lugar: "Arauca, Arauca",
+  version: "prueba"
+};
+
 /* Estados de una orden, en el orden del tablero */
 const ESTADOS = [
   { k: "diagnostico",        n: "En diagnóstico",     c: "#c9973f", i: "ti-zoom-scan" },

@@ -896,18 +896,144 @@ async function modalVentaEq() {
         nota: tipo === "cuotas" ? "Cuota inicial" : "Contado"
       }] : [];
 
-      var ventaId = await db(sb.rpc("crear_venta_equipo", { p_venta: venta, p_pagos: pagos, p_agregados: [] }));
-      var syncErr = await sincronizarUnidadVenta(venta);
-      cerrarModal();
-      if (syncErr) toast("Venta registrada, pero no se actualizó el inventario: " + syncErr, "error");
-      else toast("Venta de equipo registrada");
-      pintarEquipos();
-      if (ventaId) {
-        try {
-          var nueva = await db(sb.from("v_equipo_ventas").select("*").eq("id", ventaId).single());
-          if (nueva) modalDetalleEq(nueva);
-        } catch (e) { /* la venta ya quedó creada */ }
+      var unidadSel = unidades.find(function (x) {
+        return String(x.id) === String(venta.unidad_id);
+      }) || null;
+
+      if (tipo === "cuotas") {
+        modalDatosContratoEq({ venta: venta, pagos: pagos, unidad: unidadSel });
+        return;
       }
+
+      await registrarVentaEq(venta, pagos, null);
+    } catch (err) { toast(errorDe(err), "error"); }
+  });
+}
+
+/* Crea la venta y, si viene de una venta a cuotas, genera el contrato Word.
+   En esta fase de prueba el contrato no se guarda en Supabase: queda en
+   memoria para poder descargarlo otra vez mientras la página siga abierta. */
+async function registrarVentaEq(venta, pagos, contratoBase) {
+  try {
+    var ventaId = await db(sb.rpc("crear_venta_equipo", { p_venta: venta, p_pagos: pagos, p_agregados: [] }));
+    var syncErr = await sincronizarUnidadVenta(venta);
+    cerrarModal();
+    if (syncErr) toast("Venta registrada, pero no se actualizó el inventario: " + syncErr, "error");
+    else toast("Venta de equipo registrada");
+    pintarEquipos();
+
+    var nueva = null;
+    if (ventaId) {
+      try {
+        nueva = await db(sb.from("v_equipo_ventas").select("*").eq("id", ventaId).single());
+      } catch (e) { /* la venta ya quedó creada */ }
+    }
+
+    if (contratoBase && nueva && ventaId) {
+      try {
+        var cuotas = await db(sb.from("equipo_cuotas").select("*").eq("venta_id", ventaId).order("numero"));
+        var datos = prepararDatosContrato(nueva, cuotas || [], contratoBase);
+        window.__contratosEq[ventaId] = datos;
+        toast("Generando contrato Word…");
+        await descargarContratoWord(datos);
+        toast("Contrato generado: " + datos.numero);
+      } catch (e) {
+        toast("Venta registrada, pero no se pudo generar el contrato: " + errorDe(e), "error");
+      }
+    }
+
+    if (nueva) modalDetalleEq(nueva);
+  } catch (err) {
+    toast(errorDe(err), "error");
+  }
+}
+
+/* Segundo paso de la venta a cuotas: datos que llenan el contrato. */
+function modalDatosContratoEq(ctx) {
+  var v = ctx.venta || {};
+  var u = ctx.unidad || {};
+  var eqNombre = v.equipo || u.modelo || "";
+  var capacidad = v.almacenamiento || u.almacenamiento || "";
+  var imei1 = u.imei_1 || u.imei || "";
+  var imei2 = u.imei_2 || "";
+  var serial = u.serial_number || "";
+  var lugar = (typeof CONTRATO_CFG !== "undefined" && CONTRATO_CFG.lugar) || "Arauca, Arauca";
+  var ciudad = (typeof CFG !== "undefined" && CFG.ciudad) || "Arauca";
+
+  abrirModal(
+    "<h3>Datos para el contrato</h3>" +
+    '<p class="modal-sub">Venta a cuotas · ' + esc(eqNombre || "Equipo") + " · " + cop(v.total) + "</p>" +
+    '<div class="box" style="margin-bottom:12px">' +
+      '<div class="res-linea mini"><span>Total</span><b>' + cop(v.total) + "</b></div>" +
+      '<div class="res-linea mini"><span>Cuota inicial</span><b>' + cop(v.inicial) + "</b></div>" +
+      '<div class="res-linea mini"><span>Cuotas</span><b>' + (v.numero_cuotas || 0) + " de " + cop(v.valor_cuota) + "</b></div>" +
+      '<div class="res-linea mini"><span>Primer vencimiento</span><b>' + (v.primer_pago ? fdate(v.primer_pago) : "—") + "</b></div>" +
+      '<p class="mini-nota">El número de contrato se asigna al registrar la venta. El Word se descarga automáticamente.</p>' +
+    "</div>" +
+    '<form id="form-datos-contrato" class="form-modal">' +
+      '<h3>Comprador</h3>' +
+      '<div class="grid-2-in">' +
+        '<div><label class="lb">Nombre completo *</label><input id="dc-nombre" value="' + esc(v.comprador || "") + '" required></div>' +
+        '<div><label class="lb">Cédula *</label><input id="dc-cedula" required></div>' +
+        '<div><label class="lb">Expedida en *</label><input id="dc-expedicion" placeholder="Arauca, Arauca" required></div>' +
+        '<div><label class="lb">Teléfono *</label><input id="dc-telefono" value="' + esc(v.contacto || "") + '" required></div>' +
+        '<div><label class="lb">Dirección *</label><input id="dc-direccion" placeholder="Carrera 38 #41 Vía Dique" required></div>' +
+        '<div><label class="lb">Ciudad *</label><input id="dc-ciudad" value="' + esc(ciudad) + '" required></div>' +
+        '<div><label class="lb">Correo</label><input id="dc-email" type="email" placeholder="opcional"></div>' +
+      "</div>" +
+      '<div class="sep"></div>' +
+      '<h3>Equipo</h3>' +
+      '<div class="grid-2-in">' +
+        '<div><label class="lb">Tipo</label><input id="dc-tipo" value="iPhone"></div>' +
+        '<div><label class="lb">Equipo *</label><input id="dc-equipo" value="' + esc(eqNombre) + '" required></div>' +
+        '<div><label class="lb">Capacidad</label><input id="dc-capacidad" value="' + esc(capacidad) + '"></div>' +
+        '<div><label class="lb">Modelo / número de parte</label><input id="dc-modelo" placeholder="MLPF3 LZ/A"></div>' +
+        '<div><label class="lb">Serial / S/N *</label><input id="dc-serial" value="' + esc(serial) + '" required></div>' +
+        '<div><label class="lb">IMEI 1 *</label><input id="dc-imei1" value="' + esc(imei1) + '" required></div>' +
+        '<div><label class="lb">IMEI 2</label><input id="dc-imei2" value="' + esc(imei2) + '"></div>' +
+        '<div><label class="lb">FaceID</label><select id="dc-faceid"><option value="Sí">Sí</option><option value="No">No</option><option value="No aplica">No aplica</option></select></div>' +
+        '<div><label class="lb">Lugar del contrato</label><input id="dc-lugar" value="' + esc(lugar) + '"></div>' +
+      "</div>" +
+      '<p class="mini-nota">iCloud: el equipo queda vinculado a la cuenta del taller, como en el contrato actual.</p>' +
+      '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+        '<button type="submit" class="btn"><i class="ti ti-file-text"></i> Registrar venta y descargar contrato</button></div>' +
+    "</form>",
+    "ancho"
+  );
+
+  $("#form-datos-contrato").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    try {
+      var base = {
+        lugar: $("#dc-lugar").value.trim() || lugar,
+        comprador: {
+          nombre: $("#dc-nombre").value.trim(),
+          cedula: $("#dc-cedula").value.trim(),
+          expedida: $("#dc-expedicion").value.trim(),
+          direccion: $("#dc-direccion").value.trim(),
+          ciudad: $("#dc-ciudad").value.trim(),
+          email: $("#dc-email").value.trim(),
+          telefono: $("#dc-telefono").value.trim()
+        },
+        equipo: {
+          tipo: $("#dc-tipo").value.trim() || "iPhone",
+          equipo: $("#dc-equipo").value.trim(),
+          capacidad: $("#dc-capacidad").value.trim(),
+          modelo: $("#dc-modelo").value.trim(),
+          serial: $("#dc-serial").value.trim(),
+          imei1: $("#dc-imei1").value.trim(),
+          imei2: $("#dc-imei2").value.trim(),
+          faceid: $("#dc-faceid").value
+        }
+      };
+      if (!base.comprador.nombre || !base.comprador.cedula || !base.comprador.expedida ||
+          !base.comprador.direccion || !base.comprador.ciudad || !base.comprador.telefono) {
+        throw new Error("Completa los datos del comprador.");
+      }
+      if (!base.equipo.equipo || !base.equipo.serial || !base.equipo.imei1) {
+        throw new Error("Completa el equipo, el serial y el IMEI 1.");
+      }
+      await registrarVentaEq(ctx.venta, ctx.pagos, base);
     } catch (err) { toast(errorDe(err), "error"); }
   });
 }
@@ -926,6 +1052,7 @@ async function modalDetalleEq(v) {
     ]);
     var cuotaNum = {};
     cuotas.forEach(function (c) { cuotaNum[c.id] = c.numero; });
+    var contrato = (window.__contratosEq && window.__contratosEq[v.id]) || null;
     abrirModal(
       "<h3>Venta #" + v.numero + " · " + esc(v.equipo) + "</h3>" +
       '<p class="modal-sub">' + fdate(v.fecha) + " · " + esc(v.comprador || "Sin comprador") + " · " + esc(v.origen) + "</p>" +
@@ -972,11 +1099,18 @@ async function modalDetalleEq(v) {
       (agregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Agregados</h3></div><div class="datos">' +
         agregados.map(function (a) { return filaDato(a.descripcion, cop(a.precio_unitario)); }).join("") + "</div>" : "") +
       '<div class="modal-acciones">' +
+        (contrato ? '<button type="button" class="btn" id="eq-contrato"><i class="ti ti-file-text"></i> Descargar contrato</button>' : "") +
         '<button type="button" class="btn-ghost" id="eq-editar-venta"><i class="ti ti-edit"></i> Editar venta</button>' +
         '<button type="button" class="btn-ghost" id="eq-borrar-venta"><i class="ti ti-trash"></i> Eliminar venta</button>' +
         '<button type="button" class="btn-ghost" data-cerrar>Cerrar</button></div>',
       "ancho"
     );
+    var btnContrato = $("#eq-contrato");
+    if (btnContrato) {
+      btnContrato.addEventListener("click", function () {
+        descargarContratoWord(contrato).catch(function (e) { toast(errorDe(e), "error"); });
+      });
+    }
     var btnAb = $("#eq-abono");
     if (btnAb) btnAb.addEventListener("click", function () { modalPagoEq(v, null); });
     $$("[data-pagar-cuota]").forEach(function (b) {
