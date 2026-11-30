@@ -933,10 +933,25 @@ async function registrarVentaEq(venta, pagos, contratoBase) {
       try {
         var cuotas = await db(sb.from("equipo_cuotas").select("*").eq("venta_id", ventaId).order("numero"));
         var datos = prepararDatosContrato(nueva, cuotas || [], contratoBase);
+        var avisoGuardado = "";
+        try {
+          var numeroGuardado = await db(sb.rpc("guardar_contrato_equipo", {
+            p_venta_id: ventaId,
+            p_datos: datos
+          }));
+          if (numeroGuardado) datos.numero = numeroGuardado;
+        } catch (e) {
+          avisoGuardado = "no se guardó en Supabase: " + errorDe(e);
+        }
         window.__contratosEq[ventaId] = datos;
         toast("Generando contrato Word…");
         await descargarContratoWord(datos);
-        toast("Contrato generado: " + datos.numero);
+        toast(
+          avisoGuardado
+            ? "Contrato generado, pero " + avisoGuardado
+            : "Contrato guardado y generado: " + datos.numero,
+          avisoGuardado ? "error" : "ok"
+        );
       } catch (e) {
         toast("Venta registrada, pero no se pudo generar el contrato: " + errorDe(e), "error");
       }
@@ -1052,7 +1067,24 @@ async function modalDetalleEq(v) {
     ]);
     var cuotaNum = {};
     cuotas.forEach(function (c) { cuotaNum[c.id] = c.numero; });
-    var contrato = (window.__contratosEq && window.__contratosEq[v.id]) || null;
+
+    var contratoGuardado = null;
+    try {
+      var filasContrato = await db(sb.from("equipo_contratos").select("*").eq("venta_id", v.id).limit(1));
+      contratoGuardado = filasContrato && filasContrato[0] ? filasContrato[0] : null;
+      if (contratoGuardado && typeof contratoGuardado.datos === "string") {
+        try { contratoGuardado.datos = JSON.parse(contratoGuardado.datos); }
+        catch (e) { contratoGuardado.datos = null; }
+      }
+    } catch (e) { /* la tabla todavía no existe */ }
+
+    var contrato = contratoGuardado
+      ? (contratoGuardado.datos || {})
+      : ((window.__contratosEq && window.__contratosEq[v.id]) || null);
+    if (contrato && !contrato.numero && contratoGuardado && contratoGuardado.numero) {
+      contrato.numero = contratoGuardado.numero;
+    }
+
     abrirModal(
       "<h3>Venta #" + v.numero + " · " + esc(v.equipo) + "</h3>" +
       '<p class="modal-sub">' + fdate(v.fecha) + " · " + esc(v.comprador || "Sin comprador") + " · " + esc(v.origen) + "</p>" +
@@ -1069,6 +1101,7 @@ async function modalDetalleEq(v) {
         filaDato("Día límite", v.dia_limite || 5) +
         filaDato("Cuotas", v.numero_cuotas || 0) +
         filaDato("Valor cuota", cop(v.valor_cuota || 0)) +
+        (contrato && contrato.numero ? filaDato("Contrato", contrato.numero) : "") +
       "</div>" +
       '<div class="sep"></div>' +
       '<div class="box-head"><h3>Cuotas</h3><div class="acciones-head">' +
@@ -1099,7 +1132,7 @@ async function modalDetalleEq(v) {
       (agregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Agregados</h3></div><div class="datos">' +
         agregados.map(function (a) { return filaDato(a.descripcion, cop(a.precio_unitario)); }).join("") + "</div>" : "") +
       '<div class="modal-acciones">' +
-        (contrato ? '<button type="button" class="btn" id="eq-contrato"><i class="ti ti-file-text"></i> Descargar contrato</button>' : "") +
+        (contrato && contrato.numero ? '<button type="button" class="btn" id="eq-contrato" title="Contrato ' + esc(contrato.numero) + '"><i class="ti ti-file-text"></i> Descargar contrato</button>' : "") +
         '<button type="button" class="btn-ghost" id="eq-editar-venta"><i class="ti ti-edit"></i> Editar venta</button>' +
         '<button type="button" class="btn-ghost" id="eq-borrar-venta"><i class="ti ti-trash"></i> Eliminar venta</button>' +
         '<button type="button" class="btn-ghost" data-cerrar>Cerrar</button></div>',
@@ -1362,6 +1395,7 @@ function modalPagoEq(v, cuota) {
   abrirModal(
     "<h3>" + (cuota ? "Pagar cuota " + cuota.numero : "Abono general") + "</h3>" +
     '<p class="modal-sub">Venta #' + v.numero + " · Debe " + cop(v.saldo) + "</p>" +
+    (cuota ? "" : '<p class="mini-nota">El abono se aplica primero a las cuotas más antiguas. Si no alcanza para una cuota completa, la deja parcial.</p>') +
     '<form id="form-pago-eq" class="form-modal">' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Fecha</label><input id="pe-fecha" type="date" value="' + hoyInput() + '" required></div>' +
@@ -1384,7 +1418,7 @@ function modalPagoEq(v, cuota) {
         p_fecha: fechaPago($("#pe-fecha").value),
         p_nota: $("#pe-nota").value.trim()
       }));
-      toast("Pago registrado");
+      toast(cuota ? "Pago registrado" : "Abono aplicado a las cuotas");
       pintarEquipos();
       modalDetalleEq(v);
     } catch (err) { toast(errorDe(err), "error"); }

@@ -132,6 +132,7 @@ function prepararDatosContrato(venta, cuotas, base) {
   }).filter(function (c) { return c.numero > 0; }).sort(function (a, b) { return a.numero - b.numero; });
 
   return {
+    version: (typeof CONTRATO_CFG !== "undefined" ? CONTRATO_CFG.version : "oficial"),
     numero: numero,
     lugar: b.lugar || (typeof CONTRATO_CFG !== "undefined" ? CONTRATO_CFG.lugar : "Arauca, Arauca"),
     fecha: v.fecha || new Date().toISOString(),

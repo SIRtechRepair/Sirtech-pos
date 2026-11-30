@@ -17,6 +17,8 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Correcciones de auditoría: fechas, cantidades decimales, caja consolidada y topes de abonos — requiere `sql/22`
 - ✅ Sesión con caducidad de 24 horas por dispositivo y cierre de sesión local (sin cerrar los demás equipos)
 - ✅ Endurecimiento de `costo_fifo` para que solo el staff activo consulte costos — requiere `sql/23_endurecimiento.sql`
+- ✅ Contrato de compraventa en Word con número, tabla de cuotas y copia guardada en Supabase — requiere `sql/24_contratos.sql`
+- ✅ Abonos generales aplicados a las cuotas más antiguas (pago completo o parcial) — requiere `sql/25_abonos_cuotas.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -50,6 +52,8 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 14 | `sql/21_equipos_inventario_comision.sql` | IMEI 1/2, serial, proveedor, gastos por equipo y comisión automática |
 | 15 | `sql/22_correcciones_auditoria.sql` | Topes de abonos en base de datos e índices para caja consolidada |
 | 16 | `sql/23_endurecimiento.sql` | Restringe `costo_fifo` y funciones de apoyo al staff activo |
+| 17 | `sql/24_contratos.sql` | Guarda la copia del contrato de equipos y genera su número `CT-AAAA-####` |
+| 18 | `sql/25_abonos_cuotas.sql` | Reinstala la aplicación de abonos generales a las cuotas más antiguas |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -162,6 +166,8 @@ js/
   dinero.js        caja y movimientos
   reportes.js      resultados del mes, top equipos y fallas
   accesorios.js    inventario FIFO, ventas, abonos y garantías
+  contrato-texto.js texto del contrato de compraventa (editable)
+  contrato.js       generador del contrato en Word
   equipos.js       inventario, ventas, cuotas y créditos
 sql/               esquema, seguridad y migraciones (sin datos reales)
 ```
@@ -198,8 +204,9 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - Generación automática de cuotas y registro de pagos con fecha y método.
 - Filtros por origen, propietario y estado: pagada, por pagar, en mora, en reparación, garantía y disponible.
 - **Mora correcta**: solo aparece si una cuota venció y no tiene el pago registrado.
-- Los **abonos generales** cubren automáticamente las cuotas más antiguas.
+- Los **abonos generales** cubren automáticamente las cuotas más antiguas: pagan completas las que alcancen y dejan parcial la siguiente. Requiere `sql/25_abonos_cuotas.sql`.
 - **Historial por cuota**: cuota pagada, valor, fecha exacta y cumplimiento (al día/en mora).
+- **Contrato de compraventa**: al registrar una venta a cuotas se piden los datos del comprador y del equipo; se genera un Word con número `CT-AAAA-####`, tabla de cuotas y copia guardada en Supabase para volver a descargarlo. Requiere `sql/24_contratos.sql`.
 - Botón de **WhatsApp** para abrir el chat del cliente con el mensaje de mora.
 - El saldo y el estado de pago se calculan solos.
 - **Inventario ampliado**: IMEI 1 obligatorio, IMEI 2, serial/S/N, proveedor y contacto del proveedor.
