@@ -192,6 +192,7 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - **Ingresos por lote**: producto, cantidad, costo unitario, proveedor y fecha.
 - **FIFO**: cada venta consume primero los lotes más antiguos.
 - Venta rápida, abonos con fecha/método y saldo.
+- Tabla de ventas con la columna **Producto** y búsqueda por cliente o producto.
 - **Garantías**: producto defectuoso de una venta o de tienda, reemplazo por otro producto del catálogo y descuento automático del inventario.
 
 ### Equipos
@@ -203,6 +204,7 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - El saldo financiado se reparte en cuotas iguales; la última ajusta la diferencia de redondeo.
 - Generación automática de cuotas y registro de pagos con fecha y método.
 - Filtros por origen, propietario y estado: pagada, por pagar, en mora, en reparación, garantía y disponible.
+- Búsqueda por cliente o modelo de equipo en ventas y créditos.
 - **Mora correcta**: solo aparece si una cuota venció y no tiene el pago registrado.
 - Los **abonos generales** cubren automáticamente las cuotas más antiguas: pagan completas las que alcancen y dejan parcial la siguiente. Requiere `sql/25_abonos_cuotas.sql`.
 - **Historial por cuota**: cuota pagada, valor, fecha exacta y cumplimiento (al día/en mora).

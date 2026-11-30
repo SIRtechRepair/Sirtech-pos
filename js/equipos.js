@@ -5,6 +5,7 @@
 let modoEq = "ventas";
 let origenEq = "";
 let filtroEq = [];
+let busquedaEq = "";
 
 function mesSiguiente() {
   var d = new Date();
@@ -205,6 +206,14 @@ function eqWhatsApp(v) {
 }
 
 function eqCoincide(v) {
+  var q = normalizarTexto(busquedaEq);
+  if (q) {
+    var texto = normalizarTexto([
+      v.comprador, v.equipo, v.cpu, v.ram, v.almacenamiento,
+      v.vendedor, v.contacto, v.cliente_telefono, v.numero, v.origen
+    ].join(" "));
+    if (texto.indexOf(q) === -1) return false;
+  }
   if (!filtroEq.length) return true;
   return filtroEq.some(function (f) {
     if (f === "pagada") return Number(v.saldo) <= 0.5 && v.estado_pago !== "cancelada";
@@ -248,6 +257,7 @@ async function vistaEquipos() {
       "</div>" +
     "</div>" +
     '<div class="filtros" id="eq-filtros">' +
+      '<div class="f-busca"><i class="ti ti-search"></i><input id="eq-buscar" placeholder="Buscar cliente o equipo..." value="' + esc(busquedaEq) + '"></div>' +
       '<span class="mini">Estado:</span>' +
       '<button class="btn-ghost btn-sm filtro-chip" data-feq="pagada">Pagada</button>' +
       '<button class="btn-ghost btn-sm filtro-chip" data-feq="por_pagar">Por pagar</button>' +
@@ -269,6 +279,12 @@ async function vistaEquipos() {
     marcarFiltrosEq();
     pintarEquipos();
   });
+
+  var eqBuscar = $("#eq-buscar");
+  if (eqBuscar) eqBuscar.addEventListener("input", debounce(function () {
+    busquedaEq = this.value;
+    pintarEquipos();
+  }, 200));
 
   $("#eq-modo").addEventListener("click", function (e) {
     var b = e.target.closest("[data-eq]");

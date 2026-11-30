@@ -6,6 +6,7 @@ let modoAcc = "inventario";
 let _accStock = null;
 let _accVentas = null;
 let _accGarantias = null;
+let busquedaAccVentas = "";
 
 function accMetodos(sel) {
   return METODOS_PAGO.filter(function (m) { return m.k !== "mixto"; })
@@ -67,6 +68,32 @@ async function resumenVentasAcc() {
   }, { ventas: 0, total: 0, ganancia: 0, debe: 0 });
 }
 
+/* Trae los productos vendidos en las ventas visibles para mostrarlos
+   en la tabla y poder buscar por nombre de producto. */
+async function cargarProductosVentasAcc(ventas) {
+  var ids = (ventas || []).map(function (v) { return v.id; });
+  if (!ids.length) return;
+  try {
+    var items = await dbAll(function () {
+      return sb.from("accesorio_venta_items")
+        .select("venta_id,descripcion,cantidad")
+        .in("venta_id", ids)
+        .order("id");
+    });
+    var mapa = {};
+    items.forEach(function (i) {
+      var cant = Number(i.cantidad || 0);
+      var texto = i.descripcion + (cant > 1 ? " x" + (Math.round(cant * 100) / 100) : "");
+      (mapa[i.venta_id] = mapa[i.venta_id] || []).push(texto);
+    });
+    ventas.forEach(function (v) {
+      v.productos = (mapa[v.id] || []).join(", ");
+    });
+  } catch (e) {
+    ventas.forEach(function (v) { v.productos = v.productos || ""; });
+  }
+}
+
 async function pintarAccesorios() {
   var zona = $("#zona-acc");
   if (!zona) return;
@@ -84,6 +111,7 @@ async function pintarAccesorios() {
       ]);
       _accStock = res[0];
       _accVentas = res[1];
+      await cargarProductosVentasAcc(_accVentas);
       zona.innerHTML = htmlVentasAcc(res[2]);
       conectarVentasAcc();
     } else {
@@ -362,9 +390,49 @@ function modalEditarProducto(p) {
 }
 
 /* ---------------- Ventas ---------------- */
-function htmlVentasAcc(resumen) {
+function ventasAccFiltradas() {
+  var q = normalizarTexto(busquedaAccVentas);
   var ventas = _accVentas || [];
-  var r = resumen || { ventas: ventas.length, total: 0, ganancia: 0, debe: 0 };
+  if (!q) return ventas;
+  return ventas.filter(function (v) {
+    var texto = normalizarTexto([
+      v.cliente_nombre, v.productos, v.numero
+    ].join(" "));
+    return texto.indexOf(q) > -1;
+  });
+}
+
+function filasVentasAcc(ventas) {
+  if (!ventas.length) {
+    return '<tr><td colspan="10">' + vacio(busquedaAccVentas ? "Sin ventas que coincidan." : "Sin ventas registradas.", "ti-receipt") + "</td></tr>";
+  }
+  return ventas.map(function (v) {
+    return "<tr><td class=\"mono\">" + v.numero + "</td><td>" + fdate(v.fecha) + "</td>" +
+      "<td>" + esc(v.cliente_nombre || "—") + "</td>" +
+      '<td class="prod" title="' + esc(v.productos || "") + '">' + esc(v.productos || "—") + "</td>" +
+      '<td class="der mono">' + cop(v.total) + "</td>" +
+      '<td class="der mono ' + (Number(v.ganancia) < 0 ? "rojo" : "verde") + '">' + cop(v.ganancia) + "</td>" +
+      '<td class="der mono">' + cop(v.pagado) + "</td>" +
+      '<td class="der mono ' + (Number(v.saldo) > 0.5 ? "rojo" : "verde") + '">' + cop(v.saldo) + "</td>" +
+      "<td>" + (Number(v.saldo) > 0.5 ? '<span class="tag">Por pagar</span>' : '<span class="tag tag-serv">Pagada</span>') + "</td>" +
+      '<td class="der"><span class="acciones-item">' +
+        '<button class="x" data-ver-acc="' + v.id + '" title="Ver"><i class="ti ti-eye"></i></button>' +
+        '<button class="x" data-editar-venta-acc="' + v.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
+        '<button class="x" data-borrar-venta-acc="' + v.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>' +
+      "</span></td></tr>";
+  }).join("");
+}
+
+function pintarFilasVentasAcc() {
+  var tbody = $("#acc-ventas-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = filasVentasAcc(ventasAccFiltradas());
+}
+
+function htmlVentasAcc(resumen) {
+  var ventas = ventasAccFiltradas();
+  var todas = _accVentas || [];
+  var r = resumen || { ventas: todas.length, total: 0, ganancia: 0, debe: 0 };
   return '<div class="kpis">' +
       kpi("Ventas", r.ventas, "ti-shopping-cart") +
       kpi("Total", cop(r.total), "ti-receipt") +
@@ -373,46 +441,37 @@ function htmlVentasAcc(resumen) {
     "</div>" +
     '<div class="box">' +
       '<div class="box-head"><h3><i class="ti ti-shopping-cart"></i> Ventas de accesorios</h3>' +
-        '<button class="btn btn-sm" id="acc-vender"><i class="ti ti-plus"></i> Nueva venta</button></div>' +
-      '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>#</th><th>Fecha</th><th>Cliente</th>' +
-        '<th class="der">Total</th><th class="der">Ganancia</th><th class="der">Abonos</th><th class="der">Debe</th><th>Estado</th><th></th></tr></thead><tbody>' +
-        (ventas.length ? ventas.map(function (v) {
-          return "<tr><td class=\"mono\">" + v.numero + "</td><td>" + fdate(v.fecha) + "</td><td>" + esc(v.cliente_nombre || "—") + "</td>" +
-            '<td class="der mono">' + cop(v.total) + "</td>" +
-            '<td class="der mono ' + (Number(v.ganancia) < 0 ? "rojo" : "verde") + '">' + cop(v.ganancia) + "</td>" +
-            '<td class="der mono">' + cop(v.pagado) + "</td>" +
-            '<td class="der mono ' + (Number(v.saldo) > 0.5 ? "rojo" : "verde") + '">' + cop(v.saldo) + "</td>" +
-            "<td>" + (Number(v.saldo) > 0.5 ? '<span class="tag">Por pagar</span>' : '<span class="tag tag-serv">Pagada</span>') + "</td>" +
-            '<td class="der"><span class="acciones-item">' +
-              '<button class="x" data-ver-acc="' + v.id + '" title="Ver"><i class="ti ti-eye"></i></button>' +
-              '<button class="x" data-editar-venta-acc="' + v.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
-              '<button class="x" data-borrar-venta-acc="' + v.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>' +
-            "</span></td></tr>";
-        }).join("") : '<tr><td colspan="9">' + vacio("Sin ventas registradas.", "ti-receipt") + "</td></tr>") +
-      "</tbody></table></div>" +
-      (r.ventas > ventas.length ? '<p class="mini-nota">Mostrando las ' + ventas.length + " ventas más recientes de " + r.ventas + ".</p>" : "") +
+        '<div class="acciones-head">' +
+          '<div class="f-busca"><i class="ti ti-search"></i><input id="acc-ventas-buscar" placeholder="Buscar cliente o producto..." value="' + esc(busquedaAccVentas) + '"></div>' +
+          '<button class="btn btn-sm" id="acc-vender"><i class="ti ti-plus"></i> Nueva venta</button>' +
+        "</div></div>" +
+      '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Producto</th>' +
+        '<th class="der">Total</th><th class="der">Ganancia</th><th class="der">Abonos</th><th class="der">Debe</th><th>Estado</th><th></th></tr></thead>' +
+        '<tbody id="acc-ventas-tbody">' + filasVentasAcc(ventas) + "</tbody></table></div>" +
+      (r.ventas > todas.length ? '<p class="mini-nota">Mostrando las ' + todas.length + " ventas más recientes de " + r.ventas + ".</p>" : "") +
     "</div>" + accDatalist();
 }
 
 function conectarVentasAcc() {
-  $("#acc-vender").addEventListener("click", modalVentaAcc);
-  $$("[data-ver-acc]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var v = (_accVentas || []).find(function (x) { return String(x.id) === String(b.dataset.verAcc); });
-      if (v) modalDetalleVentaAcc(v);
-    });
-  });
-  $$("[data-editar-venta-acc]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var v = (_accVentas || []).find(function (x) { return String(x.id) === String(b.dataset.editarVentaAcc); });
-      if (v) modalEditarVentaAcc(v);
-    });
-  });
-  $$("[data-borrar-venta-acc]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var v = (_accVentas || []).find(function (x) { return String(x.id) === String(b.dataset.borrarVentaAcc); });
-      if (v) eliminarVentaAcc(v);
-    });
+  var btn = $("#acc-vender");
+  if (btn) btn.addEventListener("click", modalVentaAcc);
+
+  var buscar = $("#acc-ventas-buscar");
+  if (buscar) buscar.addEventListener("input", debounce(function () {
+    busquedaAccVentas = this.value;
+    pintarFilasVentasAcc();
+  }, 200));
+
+  var tbody = $("#acc-ventas-tbody");
+  if (tbody) tbody.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ver-acc], [data-editar-venta-acc], [data-borrar-venta-acc]");
+    if (!b) return;
+    var id = b.dataset.verAcc || b.dataset.editarVentaAcc || b.dataset.borrarVentaAcc;
+    var v = (_accVentas || []).find(function (x) { return String(x.id) === String(id); });
+    if (!v) return;
+    if (b.hasAttribute("data-ver-acc")) modalDetalleVentaAcc(v);
+    else if (b.hasAttribute("data-editar-venta-acc")) modalEditarVentaAcc(v);
+    else eliminarVentaAcc(v);
   });
 }
 
