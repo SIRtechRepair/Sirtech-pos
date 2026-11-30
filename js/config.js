@@ -21,10 +21,10 @@ const VENDEDOR_LEGAL = {
   expedida: "Sabaneta, Antioquia"
 };
 
-/* Configuración de la fase de prueba del contrato. */
+/* Configuración del contrato. */
 const CONTRATO_CFG = {
   lugar: "Arauca, Arauca",
-  version: "prueba"
+  version: "oficial"
 };
 
 /* Estados de una orden, en el orden del tablero */

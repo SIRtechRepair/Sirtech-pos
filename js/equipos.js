@@ -911,8 +911,8 @@ async function modalVentaEq() {
 }
 
 /* Crea la venta y, si viene de una venta a cuotas, genera el contrato Word.
-   En esta fase de prueba el contrato no se guarda en Supabase: queda en
-   memoria para poder descargarlo otra vez mientras la página siga abierta. */
+   El contrato no se guarda en Supabase: queda en memoria para poder
+   descargarlo otra vez mientras la página siga abierta. */
 async function registrarVentaEq(venta, pagos, contratoBase) {
   try {
     var ventaId = await db(sb.rpc("crear_venta_equipo", { p_venta: venta, p_pagos: pagos, p_agregados: [] }));

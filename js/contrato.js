@@ -1,36 +1,25 @@
 /* ============================================================
    SIR·TECH POS · Generador del contrato en Word
    ------------------------------------------------------------
-   Fase de prueba: el texto legal vive en js/contrato-texto.js.
+   El texto legal vive en js/contrato-texto.js.
    La librería docx se carga desde CDN solo cuando se genera el
    primer contrato, para no cargar 1 MB en cada visita al POS.
    ============================================================ */
 
 const DOCX_CDN = "https://cdn.jsdelivr.net/npm/docx@9.16.2/dist/index.iife.js";
-const DOCX_WM_CDN = "https://cdn.jsdelivr.net/npm/docx@9.16.2/dist/watermarks.iife.js";
 
 window.__contratosEq = window.__contratosEq || {};
 let _docxCargando = null;
 
 function cargarDocx() {
-  if (typeof docx !== "undefined" && typeof docxWatermarks !== "undefined") {
-    return Promise.resolve();
-  }
+  if (typeof docx !== "undefined") return Promise.resolve();
   if (_docxCargando) return _docxCargando;
   _docxCargando = new Promise(function (resolve, reject) {
-    function cargar(src, onload, onerror) {
-      var s = document.createElement("script");
-      s.src = src;
-      s.onload = onload;
-      s.onerror = function () { onerror(new Error("No se pudo cargar " + src)); };
-      document.head.appendChild(s);
-    }
-    function cargarMarca() {
-      if (typeof docxWatermarks !== "undefined") { resolve(); return; }
-      cargar(DOCX_WM_CDN, resolve, reject);
-    }
-    if (typeof docx !== "undefined") { cargarMarca(); return; }
-    cargar(DOCX_CDN, cargarMarca, reject);
+    var s = document.createElement("script");
+    s.src = DOCX_CDN;
+    s.onload = resolve;
+    s.onerror = function () { reject(new Error("No se pudo cargar la librería para generar Word.")); };
+    document.head.appendChild(s);
   }).catch(function (e) {
     _docxCargando = null;
     throw e;
@@ -415,19 +404,6 @@ function _tablaFirmas(d) {
   });
 }
 
-function _marcaAgua() {
-  if (typeof docxWatermarks !== "undefined" && docxWatermarks.TextWatermark) {
-    return new docxWatermarks.TextWatermark({
-      text: "BORRADOR",
-      font: "Arial",
-      color: "BFBFBF",
-      opacity: 0.35,
-      bold: true
-    });
-  }
-  return new docx.TextRun({ text: "BORRADOR — PENDIENTE REVISIÓN LEGAL", color: "BFBFBF", bold: true, size: 40 });
-}
-
 function construirContratoWord(datos) {
   if (typeof docx === "undefined") {
     throw new Error("La librería para generar Word no está cargada.");
@@ -476,15 +452,6 @@ function construirContratoWord(datos) {
     }
   });
 
-  var header = new docx.Header({
-    children: [
-      new docx.Paragraph({
-        alignment: docx.AlignmentType.CENTER,
-        children: [_marcaAgua()]
-      })
-    ]
-  });
-
   var footer = new docx.Footer({
     children: [
       new docx.Paragraph({
@@ -492,7 +459,7 @@ function construirContratoWord(datos) {
         spacing: { before: 0, after: 0 },
         children: [
           new docx.TextRun({
-            text: "Documento de prueba — pendiente revisión legal · " + d.contrato.numero + " · Página ",
+            text: ((typeof CFG !== "undefined" && CFG.negocio) || "SIR·TECH") + " · Contrato No. " + d.contrato.numero + " · Página ",
             size: 16,
             color: "808080",
             font: "Times New Roman"
@@ -522,7 +489,6 @@ function construirContratoWord(datos) {
             margin: { top: 1440, right: 1440, bottom: 1440, left: 1440, header: 720, footer: 720 }
           }
         },
-        headers: { default: header },
         footers: { default: footer },
         children: hijos
       }
