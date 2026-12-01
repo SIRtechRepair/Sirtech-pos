@@ -333,6 +333,25 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 .fila-inline { display: flex; gap: 8px; }
 .fila-inline input { flex: 1; }
 .fila-inline select { width: 150px; }
+
+/* ---------- clave del equipo ---------- */
+.patron-grid { display: grid; grid-template-columns: repeat(3, 52px); gap: 12px; margin: 12px 0; }
+.patron-punto {
+  width: 52px; height: 52px; border-radius: 50%;
+  border: 1px solid var(--line2); background: var(--card2);
+  color: var(--muted); font: 600 13px var(--fb);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background .15s, border-color .15s, color .15s;
+}
+.patron-punto:hover { border-color: var(--g); color: var(--text); }
+.patron-punto.on {
+  background: var(--g); border-color: var(--g); color: #0a0a0a;
+  box-shadow: 0 0 0 4px var(--g-soft);
+}
+.patron-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.patron-info span { color: var(--text); }
+.clave-ver { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.clave-ver b { font-size: 15px; letter-spacing: .5px; word-break: break-word; }
 .mixto-pago { margin-top: 10px; }
 .acciones-item { display: inline-flex; gap: 4px; align-items: center; }
 .fila-acc { display: grid; grid-template-columns: minmax(200px, 1fr) 70px 110px 100px 34px; gap: 8px; align-items: center; margin-bottom: 8px; }

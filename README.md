@@ -19,6 +19,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Endurecimiento de `costo_fifo` para que solo el staff activo consulte costos — requiere `sql/23_endurecimiento.sql`
 - ✅ Contrato de compraventa en Word con número, tabla de cuotas y copia guardada en Supabase — requiere `sql/24_contratos.sql`
 - ✅ Abonos generales aplicados a las cuotas más antiguas (pago completo o parcial) — requiere `sql/25_abonos_cuotas.sql`
+- ✅ Clave de desbloqueo del equipo (patrón o contraseña/PIN) en la nueva orden — requiere `sql/26_claves_ordenes.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -54,6 +55,7 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 16 | `sql/23_endurecimiento.sql` | Restringe `costo_fifo` y funciones de apoyo al staff activo |
 | 17 | `sql/24_contratos.sql` | Guarda la copia del contrato de equipos y genera su número `CT-AAAA-####` |
 | 18 | `sql/25_abonos_cuotas.sql` | Reinstala la aplicación de abonos generales a las cuotas más antiguas |
+| 19 | `sql/26_claves_ordenes.sql` | Guarda el tipo y valor de la clave de desbloqueo del equipo |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -224,6 +226,7 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - También se puede ajustar el stock actual: si sube se crea un lote de ajuste; si baja se consumen los lotes más antiguos.
 
 ### Reparaciones
+- **Clave del equipo**: al crear la orden se puede registrar un patrón (tocando los puntos en orden) o una contraseña/PIN. Se muestra en el detalle con opción de ver u ocultar. Requiere `sql/26_claves_ordenes.sql`.
 - El campo **Gastos** de cada línea es el total del trabajo: no se multiplica por la cantidad.
 - Botón **Nuevo servicio** para crear servicios que no estén en el catálogo.
 - Las órdenes se pueden **eliminar definitivamente** (con doble confirmación).

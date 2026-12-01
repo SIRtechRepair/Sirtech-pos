@@ -114,6 +114,135 @@ function htmlLista(ordenes) {
     "</tbody></table></div>";
 }
 
+/* ======================= CLAVE DEL EQUIPO ======================= */
+function claveEquipoHtml(prefijo, tipo, valor) {
+  tipo = tipo === "patron" || tipo === "contrasena" ? tipo : "ninguna";
+  var patron = tipo === "patron" ? (String(valor || "").match(/[1-9]/g) || []) : [];
+  var pass = tipo === "contrasena" ? String(valor || "") : "";
+  var botones = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) {
+    var on = patron.indexOf(String(n)) > -1;
+    return '<button type="button" class="patron-punto' + (on ? " on" : "") + '" data-punto="' + n +
+      '" aria-label="Punto ' + n + '" aria-pressed="' + (on ? "true" : "false") + '">' + n + "</button>";
+  }).join("");
+  var texto = patron.length ? "Secuencia: " + patron.join(" → ") : "Sin patrón";
+
+  return '<section class="box">' +
+    '<h3><i class="ti ti-lock"></i> Clave del equipo</h3>' +
+    '<div class="grid-2-in">' +
+      '<div><label class="lb">Tipo de clave</label>' +
+        '<select id="' + prefijo + '-clave-tipo">' +
+          '<option value="ninguna"' + (tipo === "ninguna" ? " selected" : "") + '>Sin clave / no aplica</option>' +
+          '<option value="patron"' + (tipo === "patron" ? " selected" : "") + '>Patrón</option>' +
+          '<option value="contrasena"' + (tipo === "contrasena" ? " selected" : "") + '>Contraseña o PIN</option>' +
+        "</select></div>" +
+      '<div id="' + prefijo + '-clave-pass-wrap" class="' + (tipo === "contrasena" ? "" : "oculto") + '">' +
+        '<label class="lb">Contraseña o PIN</label>' +
+        '<div class="fila-inline">' +
+          '<input id="' + prefijo + '-clave-pass" type="password" value="' + esc(pass) + '" autocomplete="new-password" placeholder="Escribe la clave">' +
+          '<button type="button" class="btn-ghost" id="' + prefijo + '-clave-ver" title="Mostrar u ocultar"><i class="ti ti-eye"></i></button>' +
+        "</div>" +
+      "</div>" +
+    "</div>" +
+    '<div id="' + prefijo + '-clave-patron-wrap" class="' + (tipo === "patron" ? "" : "oculto") + '">' +
+      '<label class="lb">Patrón</label>' +
+      '<div class="patron-grid" id="' + prefijo + '-patron-grid">' + botones + "</div>" +
+      '<div class="patron-info"><span id="' + prefijo + '-patron-texto">' + esc(texto) + "</span>" +
+        '<button type="button" class="btn-ghost btn-sm" id="' + prefijo + '-patron-limpiar"><i class="ti ti-eraser"></i> Limpiar</button></div>' +
+      '<input type="hidden" id="' + prefijo + '-clave-patron" value="' + esc(patron.join("-")) + '">' +
+      '<p class="mini-nota">Toca los puntos en el mismo orden del patrón.</p>' +
+    "</div>" +
+    '<p class="mini-nota">Dato sensible: solo lo ve el personal del taller.</p>' +
+  "</section>";
+}
+
+function conectarClaveEquipo(prefijo) {
+  var sel = $("#" + prefijo + "-clave-tipo");
+  if (!sel) return;
+  var pass = $("#" + prefijo + "-clave-pass");
+  var passWrap = $("#" + prefijo + "-clave-pass-wrap");
+  var patronWrap = $("#" + prefijo + "-clave-patron-wrap");
+  var patronInput = $("#" + prefijo + "-clave-patron");
+  var patronTexto = $("#" + prefijo + "-patron-texto");
+  var botones = $$("#" + prefijo + "-patron-grid .patron-punto");
+  var patron = String(patronInput.value || "").match(/[1-9]/g) || [];
+  var medios = {
+    "1-3": "2", "3-1": "2", "1-7": "4", "7-1": "4", "1-9": "5", "9-1": "5",
+    "3-7": "5", "7-3": "5", "3-9": "6", "9-3": "6", "7-9": "8", "9-7": "8",
+    "2-8": "5", "8-2": "5", "4-6": "5", "6-4": "5"
+  };
+
+  function pintarPatron() {
+    patronInput.value = patron.join("-");
+    patronTexto.textContent = patron.length ? "Secuencia: " + patron.join(" → ") : "Sin patrón";
+    botones.forEach(function (b) {
+      var on = patron.indexOf(b.dataset.punto) > -1;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function toggleTipo() {
+    var t = sel.value;
+    passWrap.classList.toggle("oculto", t !== "contrasena");
+    patronWrap.classList.toggle("oculto", t !== "patron");
+  }
+
+  sel.addEventListener("change", toggleTipo);
+  botones.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var p = b.dataset.punto;
+      var i = patron.indexOf(p);
+      if (i > -1) {
+        patron.splice(i, 1);
+      } else {
+        // Como en Android, si el trazo pasa por un punto intermedio
+        // no marcado, se agrega antes de llegar al destino.
+        var ultimo = patron[patron.length - 1];
+        var medio = ultimo ? medios[ultimo + "-" + p] : null;
+        if (medio && patron.indexOf(medio) === -1) patron.push(medio);
+        patron.push(p);
+      }
+      pintarPatron();
+    });
+  });
+  var limpiar = $("#" + prefijo + "-patron-limpiar");
+  if (limpiar) limpiar.addEventListener("click", function () {
+    patron = [];
+    pintarPatron();
+  });
+  var ver = $("#" + prefijo + "-clave-ver");
+  if (ver) ver.addEventListener("click", function () {
+    var mostrar = pass.type === "password";
+    pass.type = mostrar ? "text" : "password";
+    ver.innerHTML = mostrar ? '<i class="ti ti-eye-off"></i>' : '<i class="ti ti-eye"></i>';
+  });
+
+  pintarPatron();
+  toggleTipo();
+}
+
+function leerClaveEquipo(prefijo) {
+  var sel = $("#" + prefijo + "-clave-tipo");
+  if (!sel) return { tipo: null, valor: null };
+  if (sel.value === "patron") {
+    return { tipo: "patron", valor: ($("#" + prefijo + "-clave-patron").value || "").trim() };
+  }
+  if (sel.value === "contrasena") {
+    return { tipo: "contrasena", valor: ($("#" + prefijo + "-clave-pass").value || "").trim() };
+  }
+  return { tipo: null, valor: null };
+}
+
+function bloqueClaveOrden(o) {
+  if (!o.clave_tipo || !o.clave_valor) return "";
+  var etiqueta = o.clave_tipo === "patron" ? "Patrón" : "Contraseña o PIN";
+  return '<div class="bloque-texto">' +
+    '<span class="lb">Clave del equipo · ' + esc(etiqueta) + "</span>" +
+    '<div class="clave-ver"><b class="mono" id="clave-ver">••••••</b>' +
+      '<button type="button" class="btn-ghost btn-sm" id="btn-ver-clave"><i class="ti ti-eye"></i> Ver</button></div>' +
+  "</div>";
+}
+
 /* ======================= NUEVA ORDEN ======================= */
 async function vistaNueva() {
   var catalogo = [];
@@ -150,6 +279,8 @@ async function vistaNueva() {
           '<textarea id="o-falla" rows="2" placeholder="No enciende, pantalla rota…"></textarea>' +
         "</section>" +
       "</div>" +
+
+      claveEquipoHtml("o", "ninguna", "") +
 
       '<section class="box box-servicios">' +
         '<div class="box-head"><h3><i class="ti ti-tools"></i> Servicios de reparación</h3>' +
@@ -207,7 +338,7 @@ async function vistaNueva() {
           '<label class="lb">Prioridad</label>' +
           '<select id="o-prioridad"><option value="normal">Normal</option><option value="urgente">Urgente</option></select>' +
           '<label class="lb">Notas internas</label>' +
-          '<textarea id="o-notas" rows="2" placeholder="Patrón, observaciones, accesorios que deja…"></textarea>' +
+          '<textarea id="o-notas" rows="2" placeholder="Observaciones, accesorios que deja…"></textarea>' +
         "</section>" +
       "</div>" +
 
@@ -219,6 +350,7 @@ async function vistaNueva() {
 
   montarDatalist(catalogo);
   montarBuscadorCliente($("#o-nombre"), $("#o-cliente-id"), $("#o-telefono"));
+  conectarClaveEquipo("o");
   agregarFilaItem();
   $$("#o-descuento, #o-abono, #o-mix-efectivo, #o-mix-transferencia, #o-mix-tarjeta").forEach(function (el) { el.addEventListener("input", recalcularForm); });
   $("#o-metodo").addEventListener("change", function () {
@@ -383,6 +515,11 @@ async function guardarNuevaOrden(e) {
       i.descripcion = s.nombre;
     });
 
+    var clave = leerClaveEquipo("o");
+    if (clave.tipo && !clave.valor) {
+      throw new Error("Marca el patrón o escribe la contraseña del equipo.");
+    }
+
     var cab = {
       cliente_id: Number($("#o-cliente-id").value) || null,
       cliente_nombre: $("#o-nombre").value,
@@ -397,7 +534,9 @@ async function guardarNuevaOrden(e) {
       descuento: $("#o-descuento").value,
       garantia_dias: $("#o-garantia").value,
       fecha_prometida: $("#o-prometida").value || null,
-      notas: $("#o-notas").value
+      notas: $("#o-notas").value,
+      clave_tipo: clave.tipo,
+      clave_valor: clave.valor
     };
     var metodo = $("#o-metodo").value;
     var pagos = [];
@@ -417,7 +556,12 @@ async function guardarNuevaOrden(e) {
 
     var orden = await crearOrden(cab, items, pagos.length ? pagos : null);
     _clientesCache = null;
-    toast("Orden #" + String(orden.numero).padStart(4, "0") + " creada");
+    if (orden.clave_guardada === false) {
+      toast("Orden #" + String(orden.numero).padStart(4, "0") +
+        " creada, pero la clave no se guardó: ejecuta sql/26_claves_ordenes.sql.", "error");
+    } else {
+      toast("Orden #" + String(orden.numero).padStart(4, "0") + " creada");
+    }
     navegar("#/orden/" + orden.id);
   } catch (err) {
     toast(errorDe(err), "error");
@@ -557,6 +701,7 @@ async function vistaOrden(params) {
             (o.fecha_entregado ? filaDato("Entregado", fdatetime(o.fecha_entregado)) : "") +
             (o.garantia_hasta ? filaDato("Garantía hasta", fdate(o.garantia_hasta)) : "") +
           "</div>" +
+          bloqueClaveOrden(o) +
           (o.falla ? '<div class="bloque-texto"><span class="lb">Falla reportada</span><p>' + esc(o.falla) + "</p></div>" : "") +
           (o.diagnostico ? '<div class="bloque-texto"><span class="lb">Diagnóstico</span><p>' + esc(o.diagnostico) + "</p></div>" : "") +
           (o.notas ? '<div class="bloque-texto"><span class="lb">Notas</span><p>' + esc(o.notas) + "</p></div>" : "") +
@@ -622,6 +767,19 @@ function conectarDetalle(o, d) {
 
   var btnEditar = $("#btn-editar");
   if (btnEditar) btnEditar.addEventListener("click", function () { modalEditar(o); });
+
+  var btnVerClave = $("#btn-ver-clave");
+  if (btnVerClave) {
+    var claveVisible = false;
+    btnVerClave.addEventListener("click", function () {
+      claveVisible = !claveVisible;
+      var el = $("#clave-ver");
+      if (el) el.textContent = claveVisible ? o.clave_valor : "••••••";
+      btnVerClave.innerHTML = claveVisible
+        ? '<i class="ti ti-eye-off"></i> Ocultar'
+        : '<i class="ti ti-eye"></i> Ver';
+    });
+  }
 
   var btnBorrarOrden = $("#btn-borrar-orden");
   if (btnBorrarOrden) btnBorrarOrden.addEventListener("click", async function () {
@@ -836,6 +994,7 @@ function modalEditar(o) {
         '<div><label class="lb">Fecha prometida</label><input id="ed-prometida" type="date" value="' + inputDate(o.fecha_prometida) + '"></div>' +
         '<div><label class="lb">Prioridad</label><select id="ed-prioridad"><option value="normal"' + (o.prioridad === "normal" ? " selected" : "") + ">Normal</option><option value=\"urgente\"" + (o.prioridad === "urgente" ? " selected" : "") + ">Urgente</option></select></div>" +
       "</div>" +
+      claveEquipoHtml("ed", o.clave_tipo, o.clave_valor) +
       '<label class="lb">Falla reportada</label><textarea id="ed-falla" rows="2">' + esc(o.falla || "") + "</textarea>" +
       '<label class="lb">Diagnóstico</label><textarea id="ed-diagnostico" rows="2">' + esc(o.diagnostico || "") + "</textarea>" +
       '<label class="lb">Notas</label><textarea id="ed-notas" rows="2">' + esc(o.notas || "") + "</textarea>" +
@@ -843,6 +1002,7 @@ function modalEditar(o) {
         '<button class="btn"><i class="ti ti-device-floppy"></i> Guardar</button></div>' +
     "</form>", "ancho"
   );
+  conectarClaveEquipo("ed");
   $("#form-editar").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
@@ -852,7 +1012,11 @@ function modalEditar(o) {
       if (totalSinDescuento - nuevoDescuento + 0.5 < Number(o.pagado || 0)) {
         throw new Error("El descuento deja la orden por debajo de lo ya abonado.");
       }
-      await actualizarOrden(o.id, {
+      var clave = leerClaveEquipo("ed");
+      if (clave.tipo && !clave.valor) {
+        throw new Error("Marca el patrón o escribe la contraseña del equipo.");
+      }
+      var campos = {
         equipo: $("#ed-equipo").value,
         marca: $("#ed-marca").value,
         modelo: $("#ed-modelo").value,
@@ -866,9 +1030,18 @@ function modalEditar(o) {
         falla: $("#ed-falla").value,
         diagnostico: $("#ed-diagnostico").value,
         notas: $("#ed-notas").value
-      });
+      };
+      if (clave.tipo || o.clave_tipo || o.clave_valor) {
+        campos.clave_tipo = clave.tipo;
+        campos.clave_valor = clave.valor;
+      }
+      var res = await actualizarOrden(o.id, campos);
       cerrarModal();
-      toast("Orden actualizada");
+      if (res && res.clave_guardada === false) {
+        toast("Orden actualizada, pero la clave no se guardó: ejecuta sql/26_claves_ordenes.sql.", "error");
+      } else {
+        toast("Orden actualizada");
+      }
       recargar();
     } catch (err) { toast(errorDe(err), "error"); }
   });

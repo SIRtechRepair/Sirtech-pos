@@ -216,6 +216,18 @@ async function listarOrdenes(opciones) {
 
 async function obtenerOrden(id) {
   const orden = await db(sb.from("ordenes").select(CAMPOS_ORDEN).eq("id", id).single());
+
+  // La clave se pide aparte para que el detalle siga funcionando si
+  // todavía no se ejecutó sql/26_claves_ordenes.sql.
+  try {
+    const clave = await db(sb.from("ordenes")
+      .select("clave_tipo,clave_valor").eq("id", id).single());
+    if (clave) {
+      orden.clave_tipo = clave.clave_tipo;
+      orden.clave_valor = clave.clave_valor;
+    }
+  } catch (e) { /* columnas pendientes de crear */ }
+
   const [items, pagos, historial, garantias] = await Promise.all([
     db(sb.from("orden_items").select("*").eq("orden_id", id).order("id")),
     db(sb.from("pagos").select("*").eq("orden_id", id).order("fecha")),
@@ -256,7 +268,27 @@ async function crearOrden(cab, items, pago) {
     creado_por: (await sesionActual()).user.id
   };
 
-  const orden = await db(sb.from("ordenes").insert(fila).select().single());
+  // Solo se envían las columnas de clave si el usuario registró una.
+  // Así la creación de órdenes sigue funcionando si sql/26 aún no se ejecutó.
+  if (cab.clave_tipo) {
+    fila.clave_tipo = cab.clave_tipo;
+    fila.clave_valor = (cab.clave_valor || "").trim() || null;
+  }
+
+  let orden;
+  try {
+    orden = await db(sb.from("ordenes").insert(fila).select().single());
+  } catch (e) {
+    // Si sql/26 todavía no se ejecutó, no bloquear la creación de la orden.
+    if (/clave_(tipo|valor)|schema cache|column .* does not exist/i.test(errorDe(e))) {
+      delete fila.clave_tipo;
+      delete fila.clave_valor;
+      orden = await db(sb.from("ordenes").insert(fila).select().single());
+      orden.clave_guardada = false;
+    } else {
+      throw e;
+    }
+  }
 
   const filas = (items || []).filter(function (i) { return i.descripcion && i.descripcion.trim(); })
     .map(function (i) {
@@ -298,12 +330,26 @@ async function crearOrden(cab, items, pago) {
 async function actualizarOrden(id, campos) {
   const permitidos = ["equipo", "marca", "modelo", "imei", "color", "falla", "diagnostico",
     "tecnico", "estado", "prioridad", "envio", "envio_extra", "gastos", "descuento",
-    "garantia_dias", "fecha_prometida", "notas", "cliente_id"];
+    "garantia_dias", "fecha_prometida", "notas", "cliente_id", "clave_tipo", "clave_valor"];
   const fila = {};
   permitidos.forEach(function (k) {
     if (k in campos) fila[k] = campos[k];
   });
-  return db(sb.from("ordenes").update(fila).eq("id", id).select().single());
+
+  try {
+    return await db(sb.from("ordenes").update(fila).eq("id", id).select().single());
+  } catch (e) {
+    // Si sql/26 todavía no se ejecutó, guardar el resto de la orden.
+    const teniaClave = "clave_tipo" in fila || "clave_valor" in fila;
+    if (teniaClave && /clave_(tipo|valor)|schema cache|column .* does not exist/i.test(errorDe(e))) {
+      delete fila.clave_tipo;
+      delete fila.clave_valor;
+      const res = await db(sb.from("ordenes").update(fila).eq("id", id).select().single());
+      res.clave_guardada = false;
+      return res;
+    }
+    throw e;
+  }
 }
 
 async function cambiarEstado(id, estado) {
