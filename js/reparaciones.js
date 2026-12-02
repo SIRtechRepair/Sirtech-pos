@@ -145,7 +145,10 @@ function claveEquipoHtml(prefijo, tipo, valor) {
     "</div>" +
     '<div id="' + prefijo + '-clave-patron-wrap" class="' + (tipo === "patron" ? "" : "oculto") + '">' +
       '<label class="lb">Patrón</label>' +
-      '<div class="patron-grid" id="' + prefijo + '-patron-grid">' + botones + "</div>" +
+      '<div class="patron-lienzo" id="' + prefijo + '-patron-lienzo">' +
+        '<svg class="patron-lineas" id="' + prefijo + '-patron-svg" viewBox="0 0 180 180" aria-hidden="true"></svg>' +
+        '<div class="patron-grid" id="' + prefijo + '-patron-grid">' + botones + "</div>" +
+      "</div>" +
       '<div class="patron-info"><span id="' + prefijo + '-patron-texto">' + esc(texto) + "</span>" +
         '<button type="button" class="btn-ghost btn-sm" id="' + prefijo + '-patron-limpiar"><i class="ti ti-eraser"></i> Limpiar</button></div>' +
       '<input type="hidden" id="' + prefijo + '-clave-patron" value="' + esc(patron.join("-")) + '">' +
@@ -163,8 +166,14 @@ function conectarClaveEquipo(prefijo) {
   var patronWrap = $("#" + prefijo + "-clave-patron-wrap");
   var patronInput = $("#" + prefijo + "-clave-patron");
   var patronTexto = $("#" + prefijo + "-patron-texto");
+  var patronSvg = $("#" + prefijo + "-patron-svg");
   var botones = $$("#" + prefijo + "-patron-grid .patron-punto");
   var patron = String(patronInput.value || "").match(/[1-9]/g) || [];
+  var coords = {
+    "1": [26, 26], "2": [90, 26], "3": [154, 26],
+    "4": [26, 90], "5": [90, 90], "6": [154, 90],
+    "7": [26, 154], "8": [90, 154], "9": [154, 154]
+  };
   var medios = {
     "1-3": "2", "3-1": "2", "1-7": "4", "7-1": "4", "1-9": "5", "9-1": "5",
     "3-7": "5", "7-3": "5", "3-9": "6", "9-3": "6", "7-9": "8", "9-7": "8",
@@ -179,6 +188,15 @@ function conectarClaveEquipo(prefijo) {
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    if (patronSvg) {
+      var puntos = patron.map(function (p) {
+        var c = coords[p];
+        return c ? c[0] + "," + c[1] : "";
+      }).filter(Boolean).join(" ");
+      patronSvg.innerHTML = puntos
+        ? '<polyline points="' + puntos + '" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline>'
+        : "";
+    }
   }
 
   function toggleTipo() {

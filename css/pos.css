@@ -335,7 +335,13 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 .fila-inline select { width: 150px; }
 
 /* ---------- clave del equipo ---------- */
-.patron-grid { display: grid; grid-template-columns: repeat(3, 52px); gap: 12px; margin: 12px 0; }
+.patron-lienzo { position: relative; width: 180px; height: 180px; margin: 12px 0; }
+.patron-lineas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  color: var(--g); pointer-events: none; z-index: 0;
+  filter: drop-shadow(0 0 5px var(--g-soft));
+}
+.patron-grid { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 52px); gap: 12px; margin: 0; }
 .patron-punto {
   width: 52px; height: 52px; border-radius: 50%;
   border: 1px solid var(--line2); background: var(--card2);
