@@ -158,10 +158,61 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 
 /* ---------- filtros ---------- */
 .filtros { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
-.filtros input[type=date] { max-width: 155px; }
+.filtros input[type=date] { max-width: 145px; }
 .f-busca { position: relative; flex: 1; min-width: 220px; max-width: 420px; }
 .f-busca i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #777; font-size: 17px; }
 .f-busca input { padding-left: 38px; }
+
+/* filtro de estados (selección múltiple) */
+.multi { position: relative; }
+.multi-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 42px; padding: 0 12px; white-space: nowrap;
+  background: #0e0e0e; border: 1px solid var(--line2); border-radius: 10px;
+  color: #cfcfcf; transition: border-color .15s, color .15s;
+}
+.multi-btn:hover, .multi.abierto .multi-btn { border-color: var(--g); }
+.multi-btn.activo { border-color: var(--g); color: var(--g); }
+.multi-btn .ti-filter { font-size: 16px; }
+.multi-btn .ti-chevron-down { font-size: 13px; transition: transform .15s; }
+.multi.abierto .multi-btn .ti-chevron-down { transform: rotate(180deg); }
+.multi-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: 252px; max-width: calc(100vw - 24px);
+  background: #141414; border: 1px solid var(--line2); border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .55); padding: 6px;
+}
+.multi-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
+}
+.multi-head span { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.multi-head button { background: none; border: none; color: var(--g); font-size: 11px; padding: 2px 4px; }
+.multi-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px;
+}
+.multi-item:hover { background: #1d1d1d; }
+.multi-item input[type=checkbox] {
+  width: 16px; height: 16px; min-width: 16px; padding: 0; margin: 0;
+  background: transparent; border-radius: 4px; box-shadow: none; flex: none;
+  accent-color: var(--g);
+}
+.multi-item .dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--pc); box-shadow: 0 0 6px color-mix(in srgb, var(--pc) 65%, transparent);
+}
+.multi-item input:checked ~ .multi-nombre { color: #fff; font-weight: 600; }
+
+/* mes calendario completo */
+.f-mes { display: inline-flex; align-items: center; gap: 6px; }
+.f-mes-lb {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; color: #8a8a8a; white-space: nowrap;
+}
+.f-mes-lb i { font-size: 15px; color: #777; }
+.f-mes input[type=month] { width: 186px; }
+
 .lb-inline { color: var(--muted); font-size: 13px; }
 .seg { display: inline-flex; background: #111; border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
 .seg button {
@@ -244,6 +295,23 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 .tabla .der { text-align: right; }
 .fila-link { cursor: pointer; transition: background .12s; }
 .fila-link:hover { background: #191919; }
+
+/* lista de reparaciones compacta y coloreada por estado */
+.tabla-wrap-ordenes { padding: 4px 10px 6px; }
+.tabla-ordenes { font-size: 12.5px; }
+.tabla-ordenes th { padding: 6px 8px; font-size: 10px; }
+.tabla-ordenes td { padding: 5px 8px; line-height: 1.25; }
+.tabla-ordenes .fila-reparacion { background: color-mix(in srgb, var(--pc, #6b7280) 10%, #121212); }
+.tabla-ordenes .fila-reparacion:hover { background: color-mix(in srgb, var(--pc, #6b7280) 18%, #1a1a1a); }
+.tabla-ordenes .fila-reparacion td:first-child { box-shadow: inset 3px 0 0 var(--pc, #6b7280); }
+.tabla-ordenes .sub-linea { display: block; font-size: 10.5px; line-height: 1.2; color: #909090; }
+.tabla-ordenes .celda-cliente b, .tabla-ordenes .celda-equipo b { font-weight: 600; }
+.tabla-ordenes .num-orden { color: var(--g); font-size: 11.5px; }
+.tabla-ordenes .pill { font-size: 10px; padding: 1px 7px; gap: 4px; }
+.tabla-ordenes .pill i { font-size: 11px; }
+.tabla-ordenes .total { color: #b9b9b9; }
+.tabla-ordenes .chev { color: #666; width: 26px; }
+.tabla-ordenes .fecha { white-space: nowrap; }
 .tag { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; background: rgba(251, 191, 36, .12); color: var(--amar); border: 1px solid rgba(251, 191, 36, .3); }
 .tag-serv { background: rgba(124, 252, 0, .1); color: var(--g); border-color: rgba(124, 252, 0, .3); }
 .tag-warn { font-size: 11px; color: var(--amar); white-space: nowrap; }
@@ -460,6 +528,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
   .pagina-head h2 { font-size: 19px; }
   .acciones-head { width: 100%; justify-content: flex-end; }
   .reportes-filtros { width: 100%; justify-content: flex-start; }
+  .f-busca { flex: 1 1 100%; max-width: none; }
+  .tabla-ordenes { min-width: 820px; }
 }
 @media (max-width: 460px) {
   .kpis { grid-template-columns: 1fr; }

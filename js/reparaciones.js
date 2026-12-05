@@ -3,7 +3,51 @@
    ============================================================ */
 
 let modoOrdenes = "tablero";
-let filtroOrdenes = { texto: "", estado: "", desde: "", hasta: "" };
+let filtroOrdenes = { texto: "", estados: [], desde: "", hasta: "", mes: "" };
+
+/* Límites del mes calendario: del día 1 al último día real del mes. */
+function limitesMes(v) {
+  var p = String(v || "").split("-");
+  var y = Number(p[0]), m = Number(p[1]);
+  if (!y || !m || m < 1 || m > 12) return null;
+  var ultimo = new Date(y, m, 0).getDate();
+  return {
+    desde: p[0] + "-" + p[1] + "-01",
+    hasta: p[0] + "-" + p[1] + "-" + String(ultimo).padStart(2, "0")
+  };
+}
+
+function etiquetaEstadosFiltro() {
+  var n = filtroOrdenes.estados.length;
+  if (!n) return "Estados";
+  if (n === 1) return estadoInfo(filtroOrdenes.estados[0]).n;
+  return n + " estados";
+}
+
+function actualizarBotonEstados() {
+  var btn = $("#f-estados-btn");
+  if (!btn) return;
+  btn.classList.toggle("activo", filtroOrdenes.estados.length > 0);
+  btn.title = filtroOrdenes.estados.length ? "Filtrar por estado" : "Filtrar por estado (mostrando todos)";
+  btn.querySelector(".f-estados-txt").textContent = etiquetaEstadosFiltro();
+}
+
+function cerrarPanelEstados() {
+  var m = $("#f-estados");
+  var p = $("#f-estados-panel");
+  var b = $("#f-estados-btn");
+  if (m) m.classList.remove("abierto");
+  if (p) p.classList.add("oculto");
+  if (b) b.setAttribute("aria-expanded", "false");
+}
+
+document.addEventListener("click", function (e) {
+  var m = $("#f-estados");
+  if (m && !m.contains(e.target)) cerrarPanelEstados();
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") cerrarPanelEstados();
+});
 
 /* ======================= LISTADO ======================= */
 async function vistaOrdenes() {
@@ -17,12 +61,27 @@ async function vistaOrdenes() {
     '</div>' +
     '<div class="filtros">' +
       '<div class="f-busca"><i class="ti ti-search"></i><input id="f-texto" placeholder="Buscar por cliente, equipo, IMEI o #orden" value="' + esc(filtroOrdenes.texto) + '"></div>' +
-      '<select id="f-estado" class="' + (modoOrdenes === "tablero" ? "oculto" : "") + '">' +
-        '<option value="">Todos los estados</option>' +
-        ESTADOS.map(function (e) { return '<option value="' + e.k + '"' + (filtroOrdenes.estado === e.k ? " selected" : "") + '>' + e.n + "</option>"; }).join("") +
-      '</select>' +
-      '<input type="date" id="f-desde" class="' + (modoOrdenes === "tablero" ? "oculto" : "") + '" value="' + esc(filtroOrdenes.desde) + '" title="Desde">' +
-      '<input type="date" id="f-hasta" class="' + (modoOrdenes === "tablero" ? "oculto" : "") + '" value="' + esc(filtroOrdenes.hasta) + '" title="Hasta">' +
+      '<div class="multi ' + (modoOrdenes === "tablero" ? "oculto" : "") + '" id="f-estados">' +
+        '<button type="button" class="multi-btn' + (filtroOrdenes.estados.length ? " activo" : "") + '" id="f-estados-btn" aria-haspopup="true" aria-expanded="false" title="' + (filtroOrdenes.estados.length ? "Filtrar por estado" : "Filtrar por estado (mostrando todos)") + '">' +
+          '<i class="ti ti-filter"></i><span class="f-estados-txt">' + esc(etiquetaEstadosFiltro()) + '</span><i class="ti ti-chevron-down"></i>' +
+        '</button>' +
+        '<div class="multi-panel oculto" id="f-estados-panel">' +
+          '<div class="multi-head"><span>Mostrar estados</span><button type="button" id="f-estados-todos">Todos</button></div>' +
+          ESTADOS.map(function (e) {
+            var on = filtroOrdenes.estados.indexOf(e.k) > -1;
+            return '<label class="multi-item" style="--pc:' + e.c + '">' +
+              '<input type="checkbox" value="' + e.k + '"' + (on ? " checked" : "") + '>' +
+              '<span class="dot"></span><span class="multi-nombre">' + esc(e.n) + '</span>' +
+            '</label>';
+          }).join("") +
+        '</div>' +
+      '</div>' +
+      '<label class="f-mes ' + (modoOrdenes === "tablero" ? "oculto" : "") + '" title="Ver un mes completo: del día 1 al último del mes">' +
+        '<span class="f-mes-lb"><i class="ti ti-calendar-month"></i> Mes</span>' +
+        '<input type="month" id="f-mes" value="' + esc(filtroOrdenes.mes) + '" aria-label="Filtrar por mes completo">' +
+      '</label>' +
+      '<input type="date" id="f-desde" class="' + (modoOrdenes === "tablero" ? "oculto" : "") + '" value="' + esc(filtroOrdenes.desde) + '" title="Desde" aria-label="Desde">' +
+      '<input type="date" id="f-hasta" class="' + (modoOrdenes === "tablero" ? "oculto" : "") + '" value="' + esc(filtroOrdenes.hasta) + '" title="Hasta" aria-label="Hasta">' +
       '<button class="btn-ghost" id="f-limpiar" title="Limpiar filtros"><i class="ti ti-filter-off"></i></button>' +
     '</div>' +
     '<div id="zona-ordenes">' + cargando() + "</div>";
@@ -36,11 +95,58 @@ async function vistaOrdenes() {
 
   var buscar = debounce(function () { cargarOrdenes(); }, 300);
   $("#f-texto").addEventListener("input", function () { filtroOrdenes.texto = this.value; buscar(); });
-  $("#f-estado").addEventListener("change", function () { filtroOrdenes.estado = this.value; cargarOrdenes(); });
-  $("#f-desde").addEventListener("change", function () { filtroOrdenes.desde = this.value; cargarOrdenes(); });
-  $("#f-hasta").addEventListener("change", function () { filtroOrdenes.hasta = this.value; cargarOrdenes(); });
+
+  $("#f-estados-btn").addEventListener("click", function (e) {
+    e.stopPropagation();
+    var panel = $("#f-estados-panel");
+    var abrir = panel.classList.contains("oculto");
+    panel.classList.toggle("oculto", !abrir);
+    $("#f-estados").classList.toggle("abierto", abrir);
+    this.setAttribute("aria-expanded", abrir ? "true" : "false");
+  });
+  $("#f-estados-panel").addEventListener("click", function (e) { e.stopPropagation(); });
+  $$("#f-estados-panel input[type=checkbox]").forEach(function (ch) {
+    ch.addEventListener("change", function () {
+      filtroOrdenes.estados = $$("#f-estados-panel input:checked").map(function (x) { return x.value; });
+      actualizarBotonEstados();
+      cargarOrdenes();
+    });
+  });
+  $("#f-estados-todos").addEventListener("click", function () {
+    filtroOrdenes.estados = [];
+    $$("#f-estados-panel input[type=checkbox]").forEach(function (x) { x.checked = false; });
+    actualizarBotonEstados();
+    cargarOrdenes();
+  });
+
+  $("#f-mes").addEventListener("change", function () {
+    filtroOrdenes.mes = this.value;
+    var lim = limitesMes(this.value);
+    if (lim) {
+      filtroOrdenes.desde = lim.desde;
+      filtroOrdenes.hasta = lim.hasta;
+    } else {
+      filtroOrdenes.desde = "";
+      filtroOrdenes.hasta = "";
+    }
+    $("#f-desde").value = filtroOrdenes.desde;
+    $("#f-hasta").value = filtroOrdenes.hasta;
+    cargarOrdenes();
+  });
+  $("#f-desde").addEventListener("change", function () {
+    filtroOrdenes.desde = this.value;
+    filtroOrdenes.mes = "";
+    $("#f-mes").value = "";
+    cargarOrdenes();
+  });
+  $("#f-hasta").addEventListener("change", function () {
+    filtroOrdenes.hasta = this.value;
+    filtroOrdenes.mes = "";
+    $("#f-mes").value = "";
+    cargarOrdenes();
+  });
   $("#f-limpiar").addEventListener("click", function () {
-    filtroOrdenes = { texto: "", estado: "", desde: "", hasta: "" };
+    filtroOrdenes = { texto: "", estados: [], desde: "", hasta: "", mes: "" };
     vistaOrdenes();
   });
 
@@ -56,7 +162,7 @@ async function cargarOrdenes() {
     if (modoOrdenes === "tablero") {
       op.estados = ESTADOS_ABIERTOS;
     } else {
-      if (filtroOrdenes.estado) op.estados = [filtroOrdenes.estado];
+      if (filtroOrdenes.estados.length) op.estados = filtroOrdenes.estados;
       if (filtroOrdenes.desde) op.desde = filtroOrdenes.desde;
       if (filtroOrdenes.hasta) op.hasta = filtroOrdenes.hasta;
     }
@@ -96,19 +202,22 @@ function cardOrden(o) {
 
 function htmlLista(ordenes) {
   if (!ordenes.length) return vacio("No hay órdenes con esos filtros.", "ti-inbox");
-  return '<div class="box tabla-wrap"><table class="tabla">' +
+  return '<div class="box tabla-wrap tabla-wrap-ordenes"><table class="tabla tabla-ordenes">' +
     "<thead><tr><th>#</th><th>Cliente</th><th>Equipo</th><th>Estado</th><th>Recibida</th><th class=\"der\">Total</th><th class=\"der\">Saldo</th><th></th></tr></thead><tbody>" +
     ordenes.map(function (o) {
       var c = o.clientes || {};
-      return '<tr class="fila-link" data-hash="#/orden/' + o.id + '">' +
-        "<td class=\"mono\">#" + String(o.numero).padStart(4, "0") + "</td>" +
-        "<td><b>" + esc(c.nombre || "—") + "</b><small class=\"block\">" + esc(c.telefono || "") + "</small></td>" +
-        "<td>" + esc(o.equipo) + (o.imei ? '<small class="block mono">' + esc(o.imei) + "</small>" : "") + "</td>" +
+      var e = estadoInfo(o.estado);
+      return '<tr class="fila-link fila-reparacion" style="--pc:' + e.c + '" data-hash="#/orden/' + o.id + '">' +
+        "<td class=\"mono num-orden\">#" + String(o.numero).padStart(4, "0") + "</td>" +
+        "<td class=\"celda-cliente\"><b>" + esc(c.nombre || "—") + "</b>" +
+          (c.telefono ? '<small class="sub-linea">' + esc(c.telefono) + "</small>" : "") + "</td>" +
+        "<td class=\"celda-equipo\"><b>" + esc(o.equipo) + "</b>" +
+          (o.imei ? '<small class="sub-linea mono">' + esc(o.imei) + "</small>" : "") + "</td>" +
         "<td>" + badgeEstado(o.estado) + "</td>" +
-        "<td>" + fdate(o.fecha_recibido) + "</td>" +
-        '<td class="der mono">' + cop(o.total) + "</td>" +
+        "<td class=\"fecha\">" + fdate(o.fecha_recibido) + "</td>" +
+        '<td class="der mono total">' + cop(o.total) + "</td>" +
         '<td class="der mono ' + (Number(o.saldo) > 0.5 ? "rojo" : "verde") + '">' + cop(o.saldo) + "</td>" +
-        '<td class="der"><i class="ti ti-chevron-right"></i></td>' +
+        '<td class="der chev"><i class="ti ti-chevron-right"></i></td>' +
         "</tr>";
     }).join("") +
     "</tbody></table></div>";
