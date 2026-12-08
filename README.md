@@ -22,6 +22,8 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Clave de desbloqueo del equipo (patrón o contraseña/PIN) en la nueva orden — requiere `sql/26_claves_ordenes.sql`
 - ✅ Ventas de equipos con precio de contado 0 (pago en especie o compensación) — requiere `sql/27_venta_equipo_cero.sql`
 - ✅ Cierre de órdenes canceladas/no reparables con diagnóstico opcional y devolución de abonos — requiere `sql/28_cierre_ordenes.sql` y `sql/29_limpieza_cierres.sql`
+- ✅ Supabase ordenada: índices trigram, cartera, permisos y comentarios — requiere `sql/30_orden_supabase.sql`
+- ✅ Órdenes canceladas antiguas en $0 y abonos devueltos — requiere `sql/31_canceladas_cero.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -61,6 +63,8 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 20 | `sql/27_venta_equipo_cero.sql` | Permite ventas de equipos con precio de contado 0 (pago en especie) |
 | 21 | `sql/28_cierre_ordenes.sql` | Cierre con diagnóstico, devoluciones y cartera sin canceladas/no reparables |
 | 22 | `sql/29_limpieza_cierres.sql` | Deja las órdenes viejas cerradas con saldo $0 (diagnóstico o devolución histórica) |
+| 23 | `sql/30_orden_supabase.sql` | Índices trigram y de cartera, permisos, comentarios y limpieza de objetos |
+| 24 | `sql/31_canceladas_cero.sql` | Deja las órdenes canceladas antiguas en $0 y registra la devolución de sus abonos |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -158,6 +162,7 @@ debe     = cobrado − (suma de abonos − devoluciones)
 - Al cerrar una orden como **cancelada** o **no reparable** se define un **diagnóstico** opcional. Si no se cobra nada, el total queda en $0.
 - Si el cliente había abonado y se le devuelve el dinero, queda una **devolución** registrada: resta de la caja, de lo cobrado y del abono de la orden.
 - Las órdenes cerradas **no suman cartera ni deuda** del cliente; solo aportan el diagnóstico final a lo facturado.
+- Las **órdenes canceladas antiguas** quedaron en **$0**. Si tenían abonos, se registraron como **devolución histórica** (`sql/31_canceladas_cero.sql`).
 
 ---
 
@@ -236,7 +241,8 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 ### Reparaciones
 - **Clave del equipo**: al crear la orden se puede registrar un patrón (tocando los puntos en orden) o una contraseña/PIN. Se muestra en el detalle con opción de ver u ocultar. Requiere `sql/26_claves_ordenes.sql`.
 - **Cierre de órdenes**: al pasar a **Cancelado** o **No reparable** se abre un modal para cobrar un diagnóstico (0 por defecto) y decidir si se devuelven los abonos. La orden queda con saldo $0 y sale de la cartera. Requiere `sql/28_cierre_ordenes.sql`.
-- **Limpieza histórica**: `sql/29_limpieza_cierres.sql` deja las órdenes viejas cerradas con saldo $0. Por defecto conserva lo abonado como diagnóstico; se puede cambiar a devolución histórica antes de ejecutarlo.
+- **Limpieza histórica**: `sql/29_limpieza_cierres.sql` deja las órdenes viejas cerradas con saldo $0; `sql/31_canceladas_cero.sql` deja todas las canceladas en $0 y registra la devolución de sus abonos. Las no reparables conservan el diagnóstico que se les haya definido.
+- **Búsquedas**: `sql/30_orden_supabase.sql` agregó índices trigram para nombre/teléfono/equipo/IMEI/falla y un índice parcial para la cartera.
 - El campo **Gastos** de cada línea es el total del trabajo: no se multiplica por la cantidad.
 - Botón **Nuevo servicio** para crear servicios que no estén en el catálogo.
 - Las órdenes se pueden **eliminar definitivamente** (con doble confirmación).

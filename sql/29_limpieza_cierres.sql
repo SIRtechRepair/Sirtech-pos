@@ -13,6 +13,9 @@
 --   Úsalo solo si ese dinero ya se devolvió y quieres reflejarlo.
 --
 -- Cambia v_modo antes de ejecutar si necesitas el otro comportamiento.
+--
+-- Nota: sql/31_canceladas_cero.sql deja después todas las órdenes
+-- canceladas en $0 y registra la devolución de sus abonos.
 -- ============================================================
 
 begin;
