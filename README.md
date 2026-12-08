@@ -21,6 +21,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Abonos generales aplicados a las cuotas más antiguas (pago completo o parcial) — requiere `sql/25_abonos_cuotas.sql`
 - ✅ Clave de desbloqueo del equipo (patrón o contraseña/PIN) en la nueva orden — requiere `sql/26_claves_ordenes.sql`
 - ✅ Ventas de equipos con precio de contado 0 (pago en especie o compensación) — requiere `sql/27_venta_equipo_cero.sql`
+- ✅ Cierre de órdenes canceladas/no reparables con diagnóstico opcional y devolución de abonos — requiere `sql/28_cierre_ordenes.sql` y `sql/29_limpieza_cierres.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -58,6 +59,8 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 18 | `sql/25_abonos_cuotas.sql` | Reinstala la aplicación de abonos generales a las cuotas más antiguas |
 | 19 | `sql/26_claves_ordenes.sql` | Guarda el tipo y valor de la clave de desbloqueo del equipo |
 | 20 | `sql/27_venta_equipo_cero.sql` | Permite ventas de equipos con precio de contado 0 (pago en especie) |
+| 21 | `sql/28_cierre_ordenes.sql` | Cierre con diagnóstico, devoluciones y cartera sin canceladas/no reparables |
+| 22 | `sql/29_limpieza_cierres.sql` | Deja las órdenes viejas cerradas con saldo $0 (diagnóstico o devolución histórica) |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -144,7 +147,7 @@ repuesto = suma de costos de repuestos de cada reparación
 gastos   = suma de gastos de cada reparación (+ gastos generales de órdenes antiguas)
 envíos   = suma de envíos de cada reparación + envío adicional
 ganancia = cobrado − repuesto − gastos − envíos
-debe     = cobrado − suma de abonos
+debe     = cobrado − (suma de abonos − devoluciones)
 ```
 
 - **El envío, los repuestos y los gastos son costos del negocio**, no se suman al total.
@@ -152,6 +155,9 @@ debe     = cobrado − suma de abonos
 - El **debe** y el **saldo** los calcula la base de datos automáticamente.
 - Una orden **no se puede marcar como entregada si tiene saldo**.
 - Al entregar se fija la fecha y se calcula el vencimiento de la garantía.
+- Al cerrar una orden como **cancelada** o **no reparable** se define un **diagnóstico** opcional. Si no se cobra nada, el total queda en $0.
+- Si el cliente había abonado y se le devuelve el dinero, queda una **devolución** registrada: resta de la caja, de lo cobrado y del abono de la orden.
+- Las órdenes cerradas **no suman cartera ni deuda** del cliente; solo aportan el diagnóstico final a lo facturado.
 
 ---
 
@@ -229,6 +235,8 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 
 ### Reparaciones
 - **Clave del equipo**: al crear la orden se puede registrar un patrón (tocando los puntos en orden) o una contraseña/PIN. Se muestra en el detalle con opción de ver u ocultar. Requiere `sql/26_claves_ordenes.sql`.
+- **Cierre de órdenes**: al pasar a **Cancelado** o **No reparable** se abre un modal para cobrar un diagnóstico (0 por defecto) y decidir si se devuelven los abonos. La orden queda con saldo $0 y sale de la cartera. Requiere `sql/28_cierre_ordenes.sql`.
+- **Limpieza histórica**: `sql/29_limpieza_cierres.sql` deja las órdenes viejas cerradas con saldo $0. Por defecto conserva lo abonado como diagnóstico; se puede cambiar a devolución histórica antes de ejecutarlo.
 - El campo **Gastos** de cada línea es el total del trabajo: no se multiplica por la cantidad.
 - Botón **Nuevo servicio** para crear servicios que no estén en el catálogo.
 - Las órdenes se pueden **eliminar definitivamente** (con doble confirmación).

@@ -70,13 +70,16 @@ async function pintarDinero() {
     });
 
     var totalPagos = pagos.reduce(function (s, p) { return s + Number(p.monto); }, 0);
-    var cobrado = detalle.slice();
+    var devoluciones = pagos.reduce(function (s, p) {
+      return s + (p.origen === "devolucion" ? Math.abs(Number(p.monto)) : 0);
+    }, 0);
 
     zona.innerHTML =
       '<div class="kpis">' +
         kpi("Efectivo", cop(caja.efectivo), "ti-cash", caja.efectivo < 0 ? "rojo" : "verde") +
         kpi("Nequi", cop(caja.nequi), "ti-device-mobile", caja.nequi < 0 ? "rojo" : "verde") +
-        kpi("Cobrado", cop(totalPagos), "ti-receipt") +
+        kpi("Cobrado neto", cop(totalPagos), "ti-receipt") +
+        (devoluciones > 0.5 ? kpi("Devoluciones", cop(devoluciones), "ti-arrow-back-up", "rojo") : "") +
         kpi("Gastos", cop(gastos), "ti-trending-down", "rojo") +
       "</div>" +
       (otros.transferencia || otros.tarjeta || otros.otro

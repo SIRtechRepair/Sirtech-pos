@@ -318,6 +318,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 .tag-mora { background: rgba(248, 113, 113, .12); color: var(--rojo); border-color: rgba(248, 113, 113, .35); }
 .filtro-chip.on { border-color: var(--g); color: var(--g); }
 .aviso { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--amar); font-size: 13px; background: rgba(251, 191, 36, .08); border: 1px solid rgba(251, 191, 36, .25); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.cierre-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--verde); font-size: 13px; background: rgba(74, 222, 128, .08); border: 1px solid rgba(74, 222, 128, .25); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.cierre-info small { color: var(--muted); width: 100%; }
 
 /* ---------- pills ---------- */
 .pill {
@@ -363,6 +365,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 }
 .btn-estado:hover { border-color: var(--pc); color: var(--pc); }
 .btn-estado.on { background: var(--pc); border-color: var(--pc); color: #0a0a0a; font-weight: 600; }
+.btn-estado:disabled { opacity: .45; cursor: not-allowed; }
+.btn-estado:disabled:hover { border-color: var(--line2); color: #b9b9b9; }
 
 .entrega-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #0e0e0e; border: 1px solid var(--line2); }
 .entrega-bar .aviso { color: var(--amar); font-size: 13px; display: flex; align-items: center; gap: 6px; }

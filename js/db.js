@@ -228,13 +228,42 @@ async function obtenerOrden(id) {
     }
   } catch (e) { /* columnas pendientes de crear */ }
 
-  const [items, pagos, historial, garantias] = await Promise.all([
+  const [items, pagos, historial, garantias, cierre, devoluciones] = await Promise.all([
     db(sb.from("orden_items").select("*").eq("orden_id", id).order("id")),
     db(sb.from("pagos").select("*").eq("orden_id", id).order("fecha")),
     db(sb.from("historial_estados").select("*").eq("orden_id", id).order("creado_en")),
-    db(sb.from("garantias").select("*").eq("orden_id", id).order("fecha", { ascending: false }))
+    db(sb.from("garantias").select("*").eq("orden_id", id).order("fecha", { ascending: false })),
+    db(sb.from("orden_cierres").select("*").eq("orden_id", id).maybeSingle())
+      .catch(function () { return null; }),
+    db(sb.from("orden_devoluciones").select("*").eq("orden_id", id).order("fecha"))
+      .catch(function () { return []; })
   ]);
-  return { orden: orden, items: items, pagos: pagos, historial: historial, garantias: garantias };
+  return {
+    orden: orden, items: items, pagos: pagos, historial: historial,
+    garantias: garantias, cierre: cierre, devoluciones: devoluciones
+  };
+}
+
+/* Cierres de varias órdenes, para la ficha del cliente. */
+async function cierresDeOrdenes(ids) {
+  var lista = (ids || []).map(Number).filter(function (n) { return n > 0; });
+  var mapa = {};
+  for (var i = 0; i < lista.length; i += 200) {
+    var trozo = lista.slice(i, i + 200);
+    try {
+      var filas = await dbAll(function () {
+        return sb.from("orden_cierres")
+          .select("orden_id,estado,diagnostico,devuelto,total_final,fecha_cierre,nota,creado_en")
+          .in("orden_id", trozo)
+          .order("orden_id");
+      });
+      filas.forEach(function (f) { mapa[f.orden_id] = f; });
+    } catch (e) {
+      // Si sql/28 todavía no se ejecutó, la ficha sigue funcionando.
+      break;
+    }
+  }
+  return mapa;
 }
 
 async function crearOrden(cab, items, pago) {
@@ -354,6 +383,21 @@ async function actualizarOrden(id, campos) {
 
 async function cambiarEstado(id, estado) {
   return db(sb.from("ordenes").update({ estado: estado }).eq("id", id).select().single());
+}
+
+/* Cierra una orden cancelada/no reparable con diagnóstico opcional.
+   devolver = true  -> devuelve los abonos y cobra el diagnóstico aparte.
+   devolver = false -> aplica el abono al diagnóstico. */
+async function cerrarOrdenSinReparacion(id, datos) {
+  return db(sb.rpc("cerrar_orden_sin_reparacion", {
+    p_orden_id: Number(id),
+    p_estado: datos.estado,
+    p_diagnostico: num(datos.diagnostico),
+    p_devolver: !!datos.devolver,
+    p_metodo: datos.metodo || "efectivo",
+    p_fecha: fechaPago(datos.fecha),
+    p_nota: (datos.nota || "").trim() || null
+  }));
 }
 
 async function eliminarOrden(id) {
@@ -476,7 +520,24 @@ async function ordenesEntregadasEntre(desde, hasta) {
   });
 }
 
-/* Cobros de reparaciones, accesorios y equipos en un solo listado. */
+/* Cierres de órdenes canceladas/no reparables en el período.
+   Si sql/28 todavía no se ejecutó, devuelve una lista vacía. */
+async function cierresEntre(desde, hasta) {
+  try {
+    return await dbAll(function () {
+      var q = sb.from("orden_cierres")
+        .select("orden_id,estado,diagnostico,devuelto,total_final,fecha_cierre,nota")
+        .order("orden_id");
+      return _rangoFechas(q, "fecha_cierre", desde, hasta);
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
+/* Cobros de reparaciones, accesorios y equipos en un solo listado.
+   Las devoluciones entran como montos negativos para que la caja y los
+   reportes queden netos sin cambiar a cada consumidor. */
 async function pagosEntre(desde, hasta) {
   const res = await Promise.all([
     dbAll(function () {
@@ -490,14 +551,29 @@ async function pagosEntre(desde, hasta) {
     dbAll(function () {
       var q = sb.from("equipo_pagos").select("id,venta_id,monto,metodo,fecha").order("id");
       return _rangoFechas(q, "fecha", desde, hasta);
-    })
+    }),
+    dbAll(function () {
+      var q = sb.from("orden_devoluciones").select("id,orden_id,monto,metodo,fecha").order("id");
+      return _rangoFechas(q, "fecha", desde, hasta);
+    }).catch(function () { return []; })
   ]);
   function conOrigen(lista, origen) {
     return lista.map(function (p) { p.origen = origen; return p; });
   }
+  var devoluciones = res[3].map(function (d) {
+    return {
+      id: d.id,
+      orden_id: d.orden_id,
+      monto: -Math.abs(Number(d.monto || 0)),
+      metodo: d.metodo,
+      fecha: d.fecha,
+      origen: "devolucion"
+    };
+  });
   return conOrigen(res[0], "reparacion")
     .concat(conOrigen(res[1], "accesorio"))
     .concat(conOrigen(res[2], "equipo"))
+    .concat(devoluciones)
     .sort(function (a, b) { return new Date(a.fecha) - new Date(b.fecha); });
 }
 

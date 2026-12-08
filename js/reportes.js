@@ -108,7 +108,8 @@ async function pintarReportes() {
       pagosEntre(r.desde, r.hasta),
       movimientosEntre(r.desde, r.hasta),
       accesoriosVentasEntre(r.desde, r.hasta),
-      equiposVentasEntre(r.desde, r.hasta)
+      equiposVentasEntre(r.desde, r.hasta),
+      cierresEntre(r.desde, r.hasta)
     ]);
     var entregadas = res[0];
     var recibidas = res[1];
@@ -116,8 +117,10 @@ async function pintarReportes() {
     var movs = res[3];
     var accVentas = res[4];
     var eqVentas = res[5];
+    var cierres = res[6];
 
     var repFacturado = sum(entregadas, "total");
+    var diagFacturado = sum(cierres, "total_final");
     var costoSer = sum(entregadas, "costo_servicios");
     var costoRep = sum(entregadas, "costo_repuestos");
     var envios = sum(entregadas, "envio");
@@ -125,13 +128,17 @@ async function pintarReportes() {
     var gastosTotal = costoSer + gastosOrden;
     var repMargen = sum(entregadas, "ganancia");
     if (!repMargen && entregadas.length) repMargen = repFacturado - gastosTotal - costoRep - envios;
+    var repMargenTotal = repMargen + diagFacturado;
     var accFacturado = sum(accVentas, "total");
     var accMargen = sum(accVentas, "ganancia");
     var eqFacturado = sum(eqVentas, "total");
     var eqMargen = sum(eqVentas, "ganancia");
-    var facturado = repFacturado + accFacturado + eqFacturado;
-    var margen = repMargen + accMargen + eqMargen;
+    var facturado = repFacturado + diagFacturado + accFacturado + eqFacturado;
+    var margen = repMargenTotal + accMargen + eqMargen;
     var cobrado = sum(pagos, "monto");
+    var devoluciones = pagos.reduce(function (s, p) {
+      return s + (p.origen === "devolucion" ? Math.abs(Number(p.monto)) : 0);
+    }, 0);
 
     var gastosNegocio = movs.filter(function (m) { return m.tipo === "gasto" || m.tipo === "proveedor"; })
       .reduce(function (s, m) { return s + Number(m.monto); }, 0);
@@ -151,14 +158,14 @@ async function pintarReportes() {
     }, []));
 
     var cartera = await saldoCarteraTotal();
-    var operaciones = entregadas.length + accVentas.length + eqVentas.length;
+    var operaciones = entregadas.length + cierres.length + accVentas.length + eqVentas.length;
     var ticket = operaciones ? facturado / operaciones : 0;
 
     zona.innerHTML =
       '<div class="kpis">' +
         kpi("Entregadas", entregadas.length, "ti-circle-check", "verde") +
         kpi("Facturado", cop(facturado), "ti-receipt") +
-        kpi("Cobrado", cop(cobrado), "ti-cash") +
+        kpi("Cobrado neto", cop(cobrado), "ti-cash") +
         kpi("Ganancia", cop(margen), "ti-trending-up", margen >= 0 ? "verde" : "rojo") +
       "</div>" +
 
@@ -167,10 +174,11 @@ async function pintarReportes() {
           "<h3>" + titulo + "</h3>" +
           '<div class="datos">' +
             filaDato("Facturado reparaciones", cop(repFacturado)) +
+            filaDato("Diagnósticos de cierre", cop(diagFacturado)) +
             filaDato("− Repuesto", cop(costoRep)) +
             filaDato("− Gastos", cop(gastosTotal)) +
             filaDato("− Envíos", cop(envios)) +
-            filaDato("= Ganancia reparaciones", cop(repMargen)) +
+            filaDato("= Ganancia reparaciones", cop(repMargenTotal)) +
             '<div class="sep"></div>' +
             filaDato("Facturado accesorios", cop(accFacturado)) +
             filaDato("Ganancia accesorios", cop(accMargen)) +
@@ -193,6 +201,7 @@ async function pintarReportes() {
               }).join("") + "</div>"
             : vacio("Sin cobros en " + donde + ".", "ti-receipt")) +
           '<div class="sep"></div>' +
+          filaDato("Devoluciones", cop(devoluciones)) +
           '<div class="res-linea"><span>Cartera total</span><b class="' + (cartera > 0 ? "rojo" : "verde") + '">' + cop(cartera) + "</b></div>" +
         "</section>" +
       "</div>" +
@@ -226,6 +235,7 @@ async function pintarReportes() {
       '<p class="mini-nota">' + periodoTexto +
         " · Órdenes recibidas: " + recibidas.length +
         " · Reparaciones entregadas: " + entregadas.length +
+        " · Cerradas sin reparación: " + cierres.length +
         " · Ventas accesorios: " + accVentas.length +
         " · Ventas equipos: " + eqVentas.length + "</p>";
   } catch (e) {

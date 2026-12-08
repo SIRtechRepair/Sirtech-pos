@@ -714,6 +714,8 @@ async function vistaOrden(params) {
     ? Number(o.ganancia)
     : Number(o.total) - Number(o.costo_servicios || 0) - Number(o.costo_repuestos) - Number(o.envio) - Number(o.gastos);
   var esFinal = ESTADOS_FINALES.indexOf(o.estado) > -1;
+  var cerrada = !!(d.cierre);
+  var devuelto = (d.devoluciones || []).reduce(function (s, x) { return s + Number(x.monto || 0); }, 0);
 
   var catalogo = [];
   try { catalogo = await serviciosCatalogo(); } catch (err) { /* el detalle sigue funcionando */ }
@@ -738,9 +740,19 @@ async function vistaOrden(params) {
           '<div class="estado-botones">' +
             ESTADOS.filter(function (x) { return ["diagnostico","esperando_repuesto","reparando","listo","no_reparable","cancelado"].indexOf(x.k) > -1; })
               .map(function (x) {
-                return '<button class="btn-estado' + (x.k === o.estado ? " on" : "") + '" data-estado="' + x.k + '" style="--pc:' + x.c + '">' + esc(x.n) + "</button>";
+                return '<button class="btn-estado' + (x.k === o.estado ? " on" : "") + '" data-estado="' + x.k + '" style="--pc:' + x.c + '"' + (cerrada ? " disabled" : "") + '>' + esc(x.n) + "</button>";
               }).join("") +
           "</div>" +
+          (cerrada
+            ? '<div class="cierre-info"><i class="ti ti-lock"></i><span>Orden cerrada el ' + fdate(d.cierre.fecha_cierre || d.cierre.creado_en) +
+                " · Diagnóstico " + cop(d.cierre.diagnostico) +
+                (Number(d.cierre.devuelto) > 0.5 ? " · Devuelto " + cop(d.cierre.devuelto) : "") +
+                "</span>" +
+                (d.cierre.nota ? "<small>" + esc(d.cierre.nota) + "</small>" : "") +
+              "</div>"
+            : ((o.estado === "cancelado" || o.estado === "no_reparable")
+              ? '<div class="aviso"><i class="ti ti-alert-triangle"></i> Esta orden es antigua y no tiene cierre registrado. Toca "' + esc(estadoInfo(o.estado).n) + '" para definir diagnóstico y devolución.</div>'
+              : "")) +
           (o.estado === "listo"
             ? '<div class="entrega-bar">' +
                 (Number(o.saldo) > 0.5
@@ -785,6 +797,18 @@ async function vistaOrden(params) {
             : vacio("Todavía no hay abonos.", "ti-receipt")) +
         "</section>" +
 
+        ((d.devoluciones || []).length
+          ? '<section class="box">' +
+              '<div class="box-head"><h3><i class="ti ti-arrow-back-up"></i> Devoluciones</h3></div>' +
+              '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Método</th><th>Nota</th><th class="der">Monto</th></tr></thead><tbody>' +
+              d.devoluciones.map(function (x) {
+                return "<tr><td>" + fdatetime(x.fecha) + "</td><td>" + badgeMetodo(x.metodo) + "</td>" +
+                  "<td>" + esc(x.nota || "—") + "</td>" +
+                  '<td class="der mono rojo">−' + cop(x.monto) + "</td></tr>";
+              }).join("") + "</tbody></table></div>" +
+            "</section>"
+          : "") +
+
         '<section class="box">' +
           "<h3><i class=\"ti ti-history\"></i> Historial</h3>" +
           '<div class="timeline">' +
@@ -798,7 +822,7 @@ async function vistaOrden(params) {
 
       '<aside class="col-side">' +
         '<section class="box resumen">' +
-          '<div class="res-linea grande"><span>Cobrado</span><b>' + cop(o.total) + "</b></div>" +
+          '<div class="res-linea grande"><span>Total</span><b>' + cop(o.total) + "</b></div>" +
           '<div class="res-linea mini"><span>Repuesto</span><b>' + cop(o.costo_repuestos) + "</b></div>" +
           '<div class="res-linea mini"><span>Gastos</span><b>' + cop(Number(o.costo_servicios) + Number(o.gastos)) + "</b></div>" +
           '<div class="res-linea mini"><span>Envíos</span><b>' + cop(o.envio) + "</b></div>" +
@@ -806,7 +830,8 @@ async function vistaOrden(params) {
           '<div class="sep"></div>' +
           '<div class="res-linea"><span>Ganancia</span><b class="' + (margen < 0 ? "rojo" : "verde") + '">' + cop(margen) + "</b></div>" +
           '<div class="sep"></div>' +
-          '<div class="res-linea"><span>Abonos</span><b class="verde">' + cop(o.pagado) + "</b></div>" +
+          '<div class="res-linea"><span>Abonos netos</span><b class="verde">' + cop(o.pagado) + "</b></div>" +
+          (devuelto > 0.5 ? '<div class="res-linea"><span>Devuelto</span><b class="rojo">' + cop(devuelto) + "</b></div>" : "") +
           '<div class="res-linea"><span>Debe</span><b class="' + (Number(o.saldo) > 0.5 ? "rojo" : "verde") + '">' + cop(o.saldo) + "</b></div>" +
         "</section>" +
 
@@ -861,12 +886,28 @@ function mensajeWhatsApp(o) {
 
 function conectarDetalle(o, d) {
   var esFinal = ESTADOS_FINALES.indexOf(o.estado) > -1;
+  var cerrada = !!(d.cierre);
 
   $$(".btn-estado").forEach(function (b) {
     b.addEventListener("click", async function () {
-      if (b.dataset.estado === o.estado) return;
+      var destino = b.dataset.estado;
+
+      if (destino === "cancelado" || destino === "no_reparable") {
+        if (d.cierre) { toast("Esta orden ya está cerrada."); return; }
+        if (o.estado === "entregado") { toast("La orden ya fue entregada."); return; }
+        modalCerrarOrden(o, destino, d);
+        return;
+      }
+
+      if (destino === o.estado) return;
+      if (d.cierre) { toast("La orden está cerrada; no se puede reabrir."); return; }
+      if (o.estado === "cancelado" || o.estado === "no_reparable") {
+        toast("Primero registra el cierre de la orden.");
+        return;
+      }
+
       try {
-        await cambiarEstado(o.id, b.dataset.estado);
+        await cambiarEstado(o.id, destino);
         toast("Estado actualizado");
         recargar();
       } catch (e) { toast(errorDe(e), "error"); }
@@ -893,7 +934,7 @@ function conectarDetalle(o, d) {
   if (btnAddPago) btnAddPago.addEventListener("click", function () { modalPago(o); });
 
   var btnEditar = $("#btn-editar");
-  if (btnEditar) btnEditar.addEventListener("click", function () { modalEditar(o); });
+  if (btnEditar) btnEditar.addEventListener("click", function () { modalEditar(o, cerrada); });
 
   var btnVerClave = $("#btn-ver-clave");
   if (btnVerClave) {
@@ -958,6 +999,111 @@ function conectarDetalle(o, d) {
 }
 
 /* ======================= MODALES ======================= */
+function modalCerrarOrden(o, estado, d) {
+  var pagado = Number(o.pagado || 0);
+  var devuelto = (d.devoluciones || []).reduce(function (s, x) { return s + Number(x.monto || 0); }, 0);
+  var bruto = pagado + devuelto;
+  var tieneAbonos = pagado > 0.5;
+  var estadoTxt = estadoInfo(estado).n;
+
+  abrirModal(
+    "<h3>Cerrar orden #" + String(o.numero).padStart(4, "0") + "</h3>" +
+    '<p class="modal-sub">Estado final: ' + esc(estadoTxt) + "</p>" +
+    '<form id="form-cierre" class="form-modal">' +
+      '<div class="datos">' +
+        filaDato("Total de la reparación", cop(o.total)) +
+        filaDato("Abonos recibidos", cop(bruto)) +
+        (devuelto > 0.5 ? filaDato("Ya devuelto", cop(devuelto)) : "") +
+        filaDato("Saldo actual", cop(o.saldo)) +
+      "</div>" +
+      '<label class="lb">Diagnóstico a cobrar</label>' +
+      '<input id="ci-diagnostico" type="number" inputmode="numeric" min="0" step="any" value="0" placeholder="0">' +
+      '<p class="mini">Deja 0 si no cobras diagnóstico. Si cobras, queda registrado como cobrado.</p>' +
+      '<label class="lb">Método del diagnóstico / devolución</label>' +
+      '<select id="ci-metodo">' +
+        METODOS_PAGO.filter(function (m) { return m.k !== "mixto"; })
+          .map(function (m) { return '<option value="' + m.k + '">' + m.n + "</option>"; }).join("") +
+      "</select>" +
+      '<label class="lb">Fecha</label>' +
+      '<input id="ci-fecha" type="date" value="' + hoyInput() + '" required>' +
+      '<label class="lb">Nota (opcional)</label>' +
+      '<input id="ci-nota" placeholder="Ej. diagnóstico cobrado, equipo no reparable">' +
+      (tieneAbonos
+        ? '<label style="display:flex;align-items:center;gap:8px;margin-top:10px">' +
+            '<input type="checkbox" id="ci-devolver" checked style="width:auto;height:auto"> Devolver los abonos al cliente' +
+          "</label>" +
+          '<p class="mini" id="ci-explica"></p>'
+        : '<p class="mini">No hay abonos pendientes de devolver. Solo se cobrará el diagnóstico si es mayor a 0.</p>') +
+      '<p class="mini">La orden quedará cerrada y no se podrá reabrir desde la app.</p>' +
+      '<div class="modal-acciones">' +
+        '<button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+        '<button class="btn" id="ci-confirmar"><i class="ti ti-lock"></i> Cerrar orden</button>' +
+      "</div>" +
+    "</form>", "ancho"
+  );
+
+  function actualizarResumen() {
+    var diag = Math.max(0, num($("#ci-diagnostico").value));
+    var devolver = $("#ci-devolver") ? $("#ci-devolver").checked : true;
+    var txt;
+
+    if (!tieneAbonos) {
+      txt = diag > 0
+        ? "Se registrará un cobro de " + cop(diag) + " por diagnóstico."
+        : "La orden quedará en $0.";
+    } else if (devolver) {
+      txt = "Se devolverán " + cop(pagado) + " al cliente" +
+        (diag > 0 ? " y se cobrará " + cop(diag) + " de diagnóstico." : ".");
+    } else if (diag > pagado + 0.5) {
+      txt = "El abono de " + cop(pagado) + " se aplica al diagnóstico y se cobrará " + cop(diag - pagado) + " adicional.";
+    } else if (pagado > diag + 0.5) {
+      txt = "El abono de " + cop(pagado) + " se aplica al diagnóstico y se devolverán " + cop(pagado - diag) + ".";
+    } else {
+      txt = "El abono de " + cop(pagado) + " queda como pago del diagnóstico.";
+    }
+
+    var el = $("#ci-explica");
+    if (el) el.textContent = txt;
+  }
+
+  var diagInput = $("#ci-diagnostico");
+  if (diagInput) diagInput.addEventListener("input", actualizarResumen);
+  var chk = $("#ci-devolver");
+  if (chk) chk.addEventListener("change", actualizarResumen);
+  actualizarResumen();
+
+  $("#form-cierre").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var btn = $("#ci-confirmar");
+    btn.disabled = true;
+    try {
+      var diag = num($("#ci-diagnostico").value);
+      if (diag < 0) throw new Error("El diagnóstico no puede ser negativo.");
+      var devolver = $("#ci-devolver") ? $("#ci-devolver").checked : true;
+      await cerrarOrdenSinReparacion(o.id, {
+        estado: estado,
+        diagnostico: diag,
+        devolver: devolver,
+        metodo: $("#ci-metodo").value,
+        fecha: $("#ci-fecha").value,
+        nota: $("#ci-nota").value
+      });
+      cerrarModal();
+      toast("Orden cerrada");
+      recargar();
+    } catch (err) {
+      var msg = errorDe(err);
+      if (/cerrar_orden_sin_reparacion|schema cache|function .* does not exist/i.test(msg)) {
+        msg = "Falta ejecutar sql/28_cierre_ordenes.sql en Supabase.";
+      }
+      toast(msg, "error");
+      btn.disabled = false;
+    }
+  });
+
+  setTimeout(function () { if (diagInput) diagInput.focus(); }, 50);
+}
+
 function modalItem(o) {
   abrirFormItem(o, null);
 }
@@ -1105,7 +1251,7 @@ function modalPago(o, sugerido) {
   setTimeout(function () { $("#pg-monto").focus(); }, 50);
 }
 
-function modalEditar(o) {
+function modalEditar(o, cerrada) {
   abrirModal(
     "<h3>Editar orden #" + String(o.numero).padStart(4, "0") + "</h3>" +
     '<form id="form-editar" class="form-modal">' +
@@ -1116,7 +1262,9 @@ function modalEditar(o) {
         '<div><label class="lb">IMEI / serial</label><input id="ed-imei" value="' + esc(o.imei || "") + '"></div>' +
         '<div><label class="lb">Técnico</label><input id="ed-tecnico" value="' + esc(o.tecnico || "") + '"></div>' +
         '<div><label class="lb">Envío adicional</label><input id="ed-envio" type="number" value="' + Number(o.envio_extra || 0) + '"></div>' +
-        '<div><label class="lb">Descuento</label><input id="ed-descuento" type="number" value="' + Number(o.descuento) + '"></div>' +
+        (cerrada
+          ? '<p class="mini">El total final se fijó al cerrar la orden. No se puede cambiar el descuento.</p>'
+          : '<div><label class="lb">Descuento</label><input id="ed-descuento" type="number" value="' + Number(o.descuento) + '"></div>') +
         '<div><label class="lb">Garantía (días)</label><input id="ed-garantia" type="number" value="' + Number(o.garantia_dias) + '"></div>' +
         '<div><label class="lb">Fecha prometida</label><input id="ed-prometida" type="date" value="' + inputDate(o.fecha_prometida) + '"></div>' +
         '<div><label class="lb">Prioridad</label><select id="ed-prioridad"><option value="normal"' + (o.prioridad === "normal" ? " selected" : "") + ">Normal</option><option value=\"urgente\"" + (o.prioridad === "urgente" ? " selected" : "") + ">Urgente</option></select></div>" +
@@ -1133,11 +1281,13 @@ function modalEditar(o) {
   $("#form-editar").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      var nuevoDescuento = num($("#ed-descuento").value);
-      if (nuevoDescuento < 0) throw new Error("El descuento no puede ser negativo.");
-      var totalSinDescuento = Number(o.total) + Number(o.descuento || 0);
-      if (totalSinDescuento - nuevoDescuento + 0.5 < Number(o.pagado || 0)) {
-        throw new Error("El descuento deja la orden por debajo de lo ya abonado.");
+      if (!cerrada) {
+        var nuevoDescuento = num($("#ed-descuento").value);
+        if (nuevoDescuento < 0) throw new Error("El descuento no puede ser negativo.");
+        var totalSinDescuento = Number(o.total) + Number(o.descuento || 0);
+        if (totalSinDescuento - nuevoDescuento + 0.5 < Number(o.pagado || 0)) {
+          throw new Error("El descuento deja la orden por debajo de lo ya abonado.");
+        }
       }
       var clave = leerClaveEquipo("ed");
       if (clave.tipo && !clave.valor) {
@@ -1150,7 +1300,6 @@ function modalEditar(o) {
         imei: $("#ed-imei").value,
         tecnico: $("#ed-tecnico").value,
         envio_extra: $("#ed-envio").value,
-        descuento: $("#ed-descuento").value,
         garantia_dias: $("#ed-garantia").value,
         fecha_prometida: $("#ed-prometida").value || null,
         prioridad: $("#ed-prioridad").value,
@@ -1158,6 +1307,7 @@ function modalEditar(o) {
         diagnostico: $("#ed-diagnostico").value,
         notas: $("#ed-notas").value
       };
+      if (!cerrada) campos.descuento = $("#ed-descuento").value;
       if (clave.tipo || o.clave_tipo || o.clave_valor) {
         campos.clave_tipo = clave.tipo;
         campos.clave_valor = clave.valor;

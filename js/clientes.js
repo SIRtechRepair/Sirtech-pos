@@ -69,8 +69,23 @@ async function vistaCliente(params) {
     var cliente = await clientePorId(params[0]);
     if (!cliente) { v.innerHTML = vacio("Cliente no encontrado.", "ti-user-off"); return; }
     var ordenes = await listarOrdenes({ clienteId: cliente.id, limite: 1000 });
-    var total = ordenes.reduce(function (s, o) { return s + Number(o.total || 0); }, 0);
-    var saldo = ordenes.reduce(function (s, o) { return s + Number(o.saldo || 0); }, 0);
+    var cierres = await cierresDeOrdenes(ordenes.map(function (o) { return o.id; }));
+
+    function totalDe(o) {
+      var cierre = cierres[o.id];
+      if (cierre) return Number(cierre.total_final || 0);
+      if (o.estado === "cancelado" || o.estado === "no_reparable") return 0;
+      return Number(o.total || 0);
+    }
+    function saldoDe(o) {
+      var cierre = cierres[o.id];
+      if (cierre) return 0;
+      if (o.estado === "cancelado" || o.estado === "no_reparable") return 0;
+      return Number(o.saldo || 0);
+    }
+
+    var total = ordenes.reduce(function (s, o) { return s + totalDe(o); }, 0);
+    var saldo = ordenes.reduce(function (s, o) { return s + saldoDe(o); }, 0);
     var abiertas = ordenes.filter(function (o) { return ESTADOS_ABIERTOS.indexOf(o.estado) > -1; }).length;
 
     v.innerHTML =
@@ -101,10 +116,12 @@ async function vistaCliente(params) {
               return '<tr class="fila-link" data-hash="#/orden/' + o.id + '">' +
                 '<td class="mono">#' + String(o.numero).padStart(4, "0") + "</td>" +
                 "<td>" + esc(o.equipo) + "</td>" +
-                "<td>" + badgeEstado(o.estado) + "</td>" +
+                "<td>" + badgeEstado(o.estado) +
+                  ((o.estado === "cancelado" || o.estado === "no_reparable") && !cierres[o.id]
+                    ? ' <span class="tag">Sin cierre</span>' : "") + "</td>" +
                 "<td>" + fdate(o.fecha_recibido) + "</td>" +
-                '<td class="der mono">' + cop(o.total) + "</td>" +
-                '<td class="der mono ' + (Number(o.saldo) > 0.5 ? "rojo" : "verde") + '">' + cop(o.saldo) + "</td></tr>";
+                '<td class="der mono">' + cop(totalDe(o)) + "</td>" +
+                '<td class="der mono ' + (saldoDe(o) > 0.5 ? "rojo" : "verde") + '">' + cop(saldoDe(o)) + "</td></tr>";
             }).join("") + "</tbody></table></div>"
           : vacio("Este cliente todavía no tiene órdenes.", "ti-inbox")) +
       "</section>" +
