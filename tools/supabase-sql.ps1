@@ -32,7 +32,7 @@ function Obtener-Token {
     return $env:SUPABASE_ACCESS_TOKEN.Trim()
   }
   if (Test-Path $TokenFile) {
-    $t = (Get-Content $TokenFile -Raw).Trim()
+    $t = [System.IO.File]::ReadAllText($TokenFile).Trim()
     if ($t) { return $t }
   }
   throw "Falta el token de Supabase. Guardalo en $TokenFile o define SUPABASE_ACCESS_TOKEN."
@@ -45,10 +45,14 @@ if (-not $token) {
 
 if ($PSCmdlet.ParameterSetName -eq "File") {
   $ruta = (Resolve-Path $File).Path
-  $sql = Get-Content $ruta -Raw
+  $sql = [System.IO.File]::ReadAllText($ruta)
 } else {
   $sql = $Query
 }
+
+# ConvertTo-Json serializa las propiedades extendidas que PowerShell le pone
+# a los strings de Get-Content; forzamos un string plano.
+$sql = [string]$sql
 
 if (-not $sql -or -not $sql.Trim()) {
   throw "El SQL está vacío."
