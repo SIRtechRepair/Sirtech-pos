@@ -20,6 +20,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Contrato de compraventa en Word con número, tabla de cuotas y copia guardada en Supabase — requiere `sql/24_contratos.sql`
 - ✅ Abonos generales aplicados a las cuotas más antiguas (pago completo o parcial) — requiere `sql/25_abonos_cuotas.sql`
 - ✅ Clave de desbloqueo del equipo (patrón o contraseña/PIN) en la nueva orden — requiere `sql/26_claves_ordenes.sql`
+- ✅ Ventas de equipos con precio de contado 0 (pago en especie o compensación) — requiere `sql/27_venta_equipo_cero.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -56,6 +57,7 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 17 | `sql/24_contratos.sql` | Guarda la copia del contrato de equipos y genera su número `CT-AAAA-####` |
 | 18 | `sql/25_abonos_cuotas.sql` | Reinstala la aplicación de abonos generales a las cuotas más antiguas |
 | 19 | `sql/26_claves_ordenes.sql` | Guarda el tipo y valor de la clave de desbloqueo del equipo |
+| 20 | `sql/27_venta_equipo_cero.sql` | Permite ventas de equipos con precio de contado 0 (pago en especie) |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -199,7 +201,7 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 
 ### Equipos
 - Inventario por IMEI (disponible, en reparación, consignación, vendido).
-- Ventas de **contado** o **a cuotas**.
+- Ventas de **contado** o **a cuotas**, incluidas ventas con precio de contado **$0** para pagos en especie o compensación de honorarios (requiere `sql/27_venta_equipo_cero.sql`).
 - A cuotas: precio de contado, cuota inicial, número de cuotas y **fecha límite de la cuota 1**.
 - Interés proporcional al plazo, sumado al total cobrado y a la ganancia.
 - **Cuotas automáticas**: al elegir la fecha de la cuota 1, se generan las demás un mes después y se muestra la vista previa.

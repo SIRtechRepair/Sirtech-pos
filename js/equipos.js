@@ -857,12 +857,15 @@ async function modalVentaEq() {
     try {
       var tipo = $("#ev-tipo").value;
       var fin = financiacion();
-      if (!fin.contado || fin.contado <= 0) throw new Error("Escribe el precio de venta de contado.");
+      if (fin.contado < 0) throw new Error("El precio de contado no puede ser negativo.");
       if (tipo === "cuotas") {
         if (fin.n <= 0) throw new Error("Escribe el número de cuotas.");
         if (!fin.fecha1) throw new Error("Escribe la fecha límite de la cuota 1.");
         if (fin.inicial < 0 || fin.inicial >= fin.contado) throw new Error("La cuota inicial debe ser menor al precio de contado.");
         if (fin.base <= 0) throw new Error("La cuota mensual debe ser mayor a 0.");
+      }
+      if (tipo === "contado" && fin.contado === 0) {
+        if (!confirm("El precio de contado es $0. ¿Registrar la venta como pago en especie o compensación de honorarios?")) return;
       }
 
       var totalReg = fin.totalReg;
@@ -899,7 +902,7 @@ async function modalVentaEq() {
         notas: $("#ev-notas").value.trim()
       };
       if (!venta.equipo) throw new Error("Escribe el equipo.");
-      if (venta.total <= 0) throw new Error("El total debe ser mayor a 0.");
+      if (venta.total < 0) throw new Error("El total no puede ser negativo.");
       if (venta.costo < 0 || venta.envio < 0 || venta.gastos < 0) {
         throw new Error("El costo, el envío y los gastos no pueden ser negativos.");
       }
@@ -975,7 +978,11 @@ async function registrarVentaEq(venta, pagos, contratoBase) {
 
     if (nueva) modalDetalleEq(nueva);
   } catch (err) {
-    toast(errorDe(err), "error");
+    var msg = errorDe(err);
+    if (/El total debe ser mayor a 0/i.test(msg)) {
+      msg += " Ejecuta sql/27_venta_equipo_cero.sql para permitir ventas en 0.";
+    }
+    toast(msg, "error");
   }
 }
 
