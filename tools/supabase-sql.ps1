@@ -26,6 +26,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Obtener-Token {
   if ($env:SUPABASE_ACCESS_TOKEN) {
@@ -59,18 +61,29 @@ if (-not $sql -or -not $sql.Trim()) {
 }
 
 $body = @{ query = $sql } | ConvertTo-Json -Depth 5
+$bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
 $headers = @{
   Authorization = "Bearer $token"
-  "Content-Type" = "application/json"
+  "Content-Type" = "application/json; charset=utf-8"
 }
 $uri = "https://api.supabase.com/v1/projects/$ProjectRef/database/query"
 
 try {
-  $resp = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body $body
-  if ($null -eq $resp) {
+  $web = Invoke-WebRequest -Method Post -Uri $uri -Headers $headers -Body $bodyBytes -UseBasicParsing
+  if ($web.RawContentStream) {
+    $textoResp = [System.Text.Encoding]::UTF8.GetString($web.RawContentStream.ToArray()).Trim()
+  } else {
+    $textoResp = [string]$web.Content
+  }
+  if (-not $textoResp) {
     Write-Output "OK"
   } else {
-    $resp | ConvertTo-Json -Depth 20
+    try {
+      $resp = $textoResp | ConvertFrom-Json
+      $resp | ConvertTo-Json -Depth 20
+    } catch {
+      Write-Output $textoResp
+    }
   }
 } catch {
   $detalle = $_.Exception.Message
