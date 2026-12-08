@@ -138,7 +138,23 @@ begin
 end $$;
 
 -- ------------------------------------------------------------
--- 11. Documentación
+-- 11. Privilegios por defecto para objetos futuros de postgres
+-- ------------------------------------------------------------
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant select, insert, update, delete on tables to authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant usage, select on sequences to authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on functions from anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant execute on functions to authenticated;
+
+-- ------------------------------------------------------------
+-- 12. Documentación
 -- ------------------------------------------------------------
 comment on table public.clientes is 'Clientes del taller y datos de contacto.';
 comment on table public.ordenes is 'Órdenes de reparación; totales y saldo calculados por triggers.';
@@ -195,7 +211,7 @@ comment on function public.cerrar_orden_sin_reparacion(bigint, text, numeric, bo
   is 'Cierra una orden cancelada o no reparable con diagnóstico opcional y devolución de abonos.';
 
 -- ------------------------------------------------------------
--- 12. Bitácora de migraciones
+-- 13. Bitácora de migraciones
 -- ------------------------------------------------------------
 insert into public.migraciones (clave) values
   ('28_cierre_ordenes'),
@@ -204,7 +220,7 @@ insert into public.migraciones (clave) values
 on conflict (clave) do nothing;
 
 -- ------------------------------------------------------------
--- 13. Estadísticas
+-- 14. Estadísticas
 -- ------------------------------------------------------------
 analyze;
 
