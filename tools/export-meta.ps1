@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # SIR·TECH POS · Exportar base de precios para Meta Business Agent
 #
 # Genera en /export:
