@@ -4,9 +4,11 @@ node_modules/
 .env
 
 # Exportaciones y hojas de cálculo con datos reales: nunca al repo público.
+export/
 *.csv
 *.xlsx
 *.xls
+*.zip
 sql/*import*.sql
 sql/12_seed_productos.sql
 import/
