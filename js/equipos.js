@@ -1283,6 +1283,8 @@ async function modalDetalleEq(v) {
     ]);
     var cuotaNum = {};
     cuotas.forEach(function (c) { cuotaNum[c.id] = c.numero; });
+    var accInventario = agregados.filter(function (a) { return a.producto_id != null; });
+    var otrosAgregados = agregados.filter(function (a) { return a.producto_id == null; });
 
     var contratoGuardado = null;
     try {
@@ -1345,17 +1347,21 @@ async function modalDetalleEq(v) {
           return "<tr><td>" + fdatetime(p.fecha) + "</td><td>" + (p.cuota_id ? "#" + (cuotaNum[p.cuota_id] || "—") : "General") + "</td><td>" + esc(p.tipo) + "</td><td>" + badgeMetodo(p.metodo) + "</td><td>" + esc(p.nota || "—") + "</td><td class=\"der mono\">" + cop(p.monto) + "</td>" +
             '<td class="der"><button class="x" data-borrar-pago-eq="' + p.id + '" title="Eliminar pago"><i class="ti ti-trash"></i></button></td></tr>';
         }).join("") + "</tbody></table></div>" : '<p class="mini-vacio">Sin pagos.</p>') +
-      (agregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Accesorios incluidos</h3></div>' +
+      (accInventario.length ? '<div class="box-head" style="margin-top:14px"><h3>Accesorios incluidos</h3></div>' +
         '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Producto</th><th class="der">Cant.</th><th class="der">Costo FIFO</th><th class="der">Valor al equipo</th><th class="der">Subtotal</th></tr></thead><tbody>' +
-        agregados.map(function (a) {
+        accInventario.map(function (a) {
           var cant = Number(a.cantidad || 0);
           var valor = Number(a.precio_unitario || 0);
           return "<tr><td>" + esc(a.descripcion) + '</td><td class="der mono">' + cant + '</td><td class="der mono">' + cop(a.costo_total) + '</td><td class="der mono">' + cop(valor) + '</td><td class="der mono">' + cop(valor * cant) + "</td></tr>";
         }).join("") + "</tbody></table></div>" +
         '<div class="res-linea mini"><span>Total accesorios al equipo</span><b>' +
-          cop(agregados.reduce(function (s, a) { return s + Number(a.precio_unitario || 0) * Number(a.cantidad || 0); }, 0)) +
+          cop(accInventario.reduce(function (s, a) { return s + Number(a.precio_unitario || 0) * Number(a.cantidad || 0); }, 0)) +
         "</b></div>" +
         '<p class="mini-nota">La ganancia del equipo ya descuenta este valor. En Sneider corresponde al costo FIFO; en Sociedad, al valor definido para el negocio de equipos.</p>' : "") +
+      (otrosAgregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Otros agregados</h3></div><div class="datos">' +
+        otrosAgregados.map(function (a) {
+          return filaDato(a.descripcion + (Number(a.cantidad || 1) !== 1 ? " x" + a.cantidad : ""), cop(Number(a.precio_unitario || 0) * Number(a.cantidad || 1)));
+        }).join("") + "</div>" : "") +
       '<div class="modal-acciones">' +
         (contrato && contrato.numero ? '<button type="button" class="btn" id="eq-contrato" title="Contrato ' + esc(contrato.numero) + '"><i class="ti ti-file-text"></i> Descargar contrato</button>' : "") +
         '<button type="button" class="btn-ghost" id="eq-editar-venta"><i class="ti ti-edit"></i> Editar venta</button>' +
