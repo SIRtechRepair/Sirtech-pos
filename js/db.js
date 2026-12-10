@@ -754,7 +754,7 @@ async function movimientosEntre(desde, hasta) {
 async function accesoriosVentasEntre(desde, hasta) {
   return dbAll(function () {
     var q = sb.from("accesorio_ventas")
-      .select("id,total,ganancia,pagado,saldo,fecha,historico")
+      .select("id,total,ganancia,pagado,saldo,fecha,historico,canal,equipo_venta_id")
       .order("id");
     return _rangoFechas(q, "fecha", desde, hasta);
   });
@@ -763,7 +763,7 @@ async function accesoriosVentasEntre(desde, hasta) {
 async function equiposVentasEntre(desde, hasta) {
   return dbAll(function () {
     var q = sb.from("equipo_ventas")
-      .select("id,total,ganancia,pagado,saldo,fecha,historico")
+      .select("id,total,ganancia,pagado,saldo,fecha,historico,costo_agregados")
       .order("id");
     return _rangoFechas(q, "fecha", desde, hasta);
   });

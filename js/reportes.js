@@ -134,8 +134,11 @@ async function pintarReportes() {
     var repMargen = sum(entregadas, "ganancia");
     if (!repMargen && entregadas.length) repMargen = repFacturado - gastosTotal - costoRep - envios;
     var repMargenTotal = repMargen + diagFacturado;
-    var accFacturado = sum(accVentas, "total");
+    var accExternas = accVentas.filter(function (v) { return v.canal !== "equipo"; });
+    var accInternas = accVentas.filter(function (v) { return v.canal === "equipo"; });
+    var accFacturado = sum(accExternas, "total");
     var accMargen = sum(accVentas, "ganancia");
+    var accInternoFacturado = sum(accInternas, "total");
     var eqFacturado = sum(eqVentas, "total");
     var eqMargen = sum(eqVentas, "ganancia");
     var repuestosFacturado = Number(repuestos.ventas_externas || 0);
@@ -165,7 +168,7 @@ async function pintarReportes() {
     }, []));
 
     var cartera = await saldoCarteraTotal();
-    var operaciones = entregadas.length + cierres.length + Number(repuestos.ventas_count || 0) + accVentas.length + eqVentas.length;
+    var operaciones = entregadas.length + cierres.length + Number(repuestos.ventas_count || 0) + accExternas.length + eqVentas.length;
     var ticket = operaciones ? facturado / operaciones : 0;
 
     zona.innerHTML =
@@ -187,8 +190,9 @@ async function pintarReportes() {
             filaDato("− Envíos", cop(envios)) +
             filaDato("= Ganancia reparaciones", cop(repMargenTotal)) +
             '<div class="sep"></div>' +
-            filaDato("Facturado accesorios", cop(accFacturado)) +
-            filaDato("Ganancia accesorios", cop(accMargen)) +
+            filaDato("Facturado accesorios (externo)", cop(accFacturado)) +
+            filaDato("Ventas internas accesorios a equipos", cop(accInternoFacturado)) +
+            filaDato("Ganancia accesorios (total)", cop(accMargen)) +
             filaDato("Facturado equipos", cop(eqFacturado)) +
             filaDato("Ganancia equipos", cop(eqMargen)) +
             '<div class="sep"></div>' +
@@ -249,9 +253,10 @@ async function pintarReportes() {
         " · Reparaciones entregadas: " + entregadas.length +
         " · Cerradas sin reparación: " + cierres.length +
         " · Ventas repuestos: " + Number(repuestos.ventas_count || 0) +
-        " · Ventas accesorios: " + accVentas.length +
+        " · Ventas accesorios: " + accExternas.length +
+        (accInternas.length ? " (+" + accInternas.length + " internas)" : "") +
         " · Ventas equipos: " + eqVentas.length + "</p>" +
-        '<p class="mini-nota">Las ventas internas de repuestos a reparaciones no se suman al facturado: ya están dentro del valor de la reparación.</p>';
+        '<p class="mini-nota">Las ventas internas de repuestos a reparaciones y de accesorios a equipos no se suman al facturado: ya están dentro del valor de la reparación o del equipo. La ganancia de equipos ya descuenta el valor interno de los accesorios y la ganancia de accesorios incluye el margen interno.</p>';
   } catch (e) {
     zona.innerHTML = vacio(errorDe(e), "ti-alert-triangle");
   }

@@ -57,15 +57,19 @@ async function vistaAccesorios() {
 
 async function resumenVentasAcc() {
   var filas = await dbAll(function () {
-    return sb.from("v_accesorio_ventas").select("total,ganancia,pagado,saldo").order("id");
+    return sb.from("v_accesorio_ventas").select("total,ganancia,pagado,saldo,canal").order("id");
   });
   return filas.reduce(function (r, v) {
     r.ventas += 1;
     r.total += Number(v.total || 0);
     r.ganancia += Number(v.ganancia || 0);
     r.debe += Number(v.saldo || 0);
+    if (v.canal === "equipo") {
+      r.internas += 1;
+      r.totalInterno += Number(v.total || 0);
+    }
     return r;
-  }, { ventas: 0, total: 0, ganancia: 0, debe: 0 });
+  }, { ventas: 0, total: 0, ganancia: 0, debe: 0, internas: 0, totalInterno: 0 });
 }
 
 /* Trae los productos vendidos en las ventas visibles para mostrarlos
@@ -407,8 +411,9 @@ function filasVentasAcc(ventas) {
     return '<tr><td colspan="10">' + vacio(busquedaAccVentas ? "Sin ventas que coincidan." : "Sin ventas registradas.", "ti-receipt") + "</td></tr>";
   }
   return ventas.map(function (v) {
+    var interno = v.canal === "equipo";
     return "<tr><td class=\"mono\">" + v.numero + "</td><td>" + fdate(v.fecha) + "</td>" +
-      "<td>" + esc(v.cliente_nombre || "—") + "</td>" +
+      "<td>" + (interno ? '<span class="tag">Interno</span> ' : "") + esc(v.cliente_nombre || "—") + "</td>" +
       '<td class="prod" title="' + esc(v.productos || "") + '">' + esc(v.productos || "—") + "</td>" +
       '<td class="der mono">' + cop(v.total) + "</td>" +
       '<td class="der mono ' + (Number(v.ganancia) < 0 ? "rojo" : "verde") + '">' + cop(v.ganancia) + "</td>" +
@@ -417,8 +422,9 @@ function filasVentasAcc(ventas) {
       "<td>" + (Number(v.saldo) > 0.5 ? '<span class="tag">Por pagar</span>' : '<span class="tag tag-serv">Pagada</span>') + "</td>" +
       '<td class="der"><span class="acciones-item">' +
         '<button class="x" data-ver-acc="' + v.id + '" title="Ver"><i class="ti ti-eye"></i></button>' +
-        '<button class="x" data-editar-venta-acc="' + v.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
-        '<button class="x" data-borrar-venta-acc="' + v.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>' +
+        (interno ? "" :
+          '<button class="x" data-editar-venta-acc="' + v.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
+          '<button class="x" data-borrar-venta-acc="' + v.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>') +
       "</span></td></tr>";
   }).join("");
 }
@@ -432,7 +438,7 @@ function pintarFilasVentasAcc() {
 function htmlVentasAcc(resumen) {
   var ventas = ventasAccFiltradas();
   var todas = _accVentas || [];
-  var r = resumen || { ventas: todas.length, total: 0, ganancia: 0, debe: 0 };
+  var r = resumen || { ventas: todas.length, total: 0, ganancia: 0, debe: 0, internas: 0, totalInterno: 0 };
   return '<div class="kpis">' +
       kpi("Ventas", r.ventas, "ti-shopping-cart") +
       kpi("Total", cop(r.total), "ti-receipt") +
@@ -448,6 +454,7 @@ function htmlVentasAcc(resumen) {
       '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Producto</th>' +
         '<th class="der">Total</th><th class="der">Ganancia</th><th class="der">Abonos</th><th class="der">Debe</th><th>Estado</th><th></th></tr></thead>' +
         '<tbody id="acc-ventas-tbody">' + filasVentasAcc(ventas) + "</tbody></table></div>" +
+      (r.internas ? '<p class="mini-nota">' + r.internas + " venta(s) interna(s) a equipos por " + cop(r.totalInterno) + ". No generan caja ni cartera; se eliminan desde la venta de equipo.</p>" : "") +
       (r.ventas > todas.length ? '<p class="mini-nota">Mostrando las ' + todas.length + " ventas más recientes de " + r.ventas + ".</p>" : "") +
     "</div>" + accDatalist();
 }
@@ -649,9 +656,11 @@ async function modalDetalleVentaAcc(v) {
     ]);
     var pagado = pagos.reduce(function (s, p) { return s + Number(p.monto); }, 0);
     var saldo = Number(v.total) - pagado;
+    var interno = v.canal === "equipo";
     abrirModal(
       "<h3>Venta #" + v.numero + "</h3>" +
       '<p class="modal-sub">' + fdate(v.fecha) + " · " + esc(v.cliente_nombre || "Cliente ocasional") + "</p>" +
+      (interno ? '<p class="mini-nota">Venta interna al negocio de equipos. No genera caja ni cartera; se elimina desde la venta de equipo.</p>' : "") +
       '<div class="res-linea grande"><span>Total</span><b>' + cop(v.total) + "</b></div>" +
       '<div class="res-linea mini"><span>Ganancia</span><b>' + cop(v.ganancia) + "</b></div>" +
       '<div class="res-linea mini"><span>Abonos</span><b>' + cop(pagado) + "</b></div>" +
@@ -662,15 +671,15 @@ async function modalDetalleVentaAcc(v) {
           return "<tr><td>" + esc(i.descripcion) + "</td><td class=\"der mono\">" + i.cantidad + "</td><td class=\"der mono\">" + cop(i.precio_unitario) + "</td><td class=\"der mono\">" + cop(i.costo_total) + "</td></tr>";
         }).join("") + "</tbody></table></div>" +
       '<div class="sep"></div>' +
-      '<div class="box-head"><h3>Abonos</h3>' + (saldo > 0.5 ? '<button class="btn-ghost btn-sm" id="acc-abonar"><i class="ti ti-plus"></i> Registrar abono</button>' : "") + "</div>" +
+      '<div class="box-head"><h3>Abonos</h3>' + (!interno && saldo > 0.5 ? '<button class="btn-ghost btn-sm" id="acc-abonar"><i class="ti ti-plus"></i> Registrar abono</button>' : "") + "</div>" +
       (pagos.length ? '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Método</th><th>Nota</th><th class="der">Monto</th><th></th></tr></thead><tbody>' +
         pagos.map(function (p) {
           return "<tr><td>" + fdatetime(p.fecha) + "</td><td>" + badgeMetodo(p.metodo) + "</td><td>" + esc(p.nota || "—") + "</td><td class=\"der mono\">" + cop(p.monto) + "</td>" +
-            '<td class="der"><button class="x" data-borrar-pago-acc="' + p.id + '"><i class="ti ti-trash"></i></button></td></tr>';
+            '<td class="der">' + (interno ? "" : '<button class="x" data-borrar-pago-acc="' + p.id + '"><i class="ti ti-trash"></i></button>') + "</td></tr>";
         }).join("") + "</tbody></table></div>" : '<p class="mini-vacio">Sin abonos.</p>') +
       '<div class="modal-acciones">' +
-        '<button type="button" class="btn-ghost" id="acc-editar-venta"><i class="ti ti-edit"></i> Editar</button>' +
-        '<button type="button" class="btn-ghost" id="acc-borrar-venta"><i class="ti ti-trash"></i> Eliminar</button>' +
+        (interno ? "" : '<button type="button" class="btn-ghost" id="acc-editar-venta"><i class="ti ti-edit"></i> Editar</button>') +
+        (interno ? "" : '<button type="button" class="btn-ghost" id="acc-borrar-venta"><i class="ti ti-trash"></i> Eliminar</button>') +
         '<button type="button" class="btn-ghost" data-cerrar>Cerrar</button></div>',
       "ancho"
     );
@@ -695,6 +704,10 @@ async function modalDetalleVentaAcc(v) {
 }
 
 function modalEditarVentaAcc(v) {
+  if (v.canal === "equipo") {
+    toast("Esta venta es interna de una venta de equipo y no se edita desde accesorios.", "error");
+    return;
+  }
   abrirModal(
     "<h3>Editar venta #" + v.numero + "</h3>" +
     '<form id="form-edit-venta-acc" class="form-modal">' +
@@ -739,6 +752,10 @@ function modalEditarVentaAcc(v) {
 }
 
 async function eliminarVentaAcc(v) {
+  if (v.canal === "equipo") {
+    toast("Esta venta es interna de una venta de equipo. Elimínala desde la venta de equipo.", "error");
+    return;
+  }
   if (!confirm("¿Eliminar definitivamente la venta #" + v.numero + "?")) return;
   if (!confirm("Se devolverá al stock lo que consumió. Esta acción no se puede deshacer. ¿Continuar?")) return;
   try {

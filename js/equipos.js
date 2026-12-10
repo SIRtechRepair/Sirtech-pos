@@ -457,22 +457,10 @@ function conectarVentasEq(ventas) {
 
 async function eliminarVentaEq(v) {
   if (!confirm("¿Eliminar definitivamente la venta #" + v.numero + " de " + v.equipo + "?")) return;
-  if (!confirm("Se borrarán cuotas y pagos. Si el equipo estaba en inventario, volverá a disponible. ¿Continuar?")) return;
+  if (!confirm("Se borrarán cuotas y pagos. Si tiene accesorios incluidos, volverán al inventario. Si el equipo estaba en inventario, volverá a disponible. ¿Continuar?")) return;
   try {
-    // Primero borrar la venta: si falla, el equipo no queda libre por error.
-    await db(sb.from("equipo_ventas").delete().eq("id", v.id));
-    var aviso = "";
-    if (v.unidad_id) {
-      try {
-        await db(sb.from("equipos_unidades").update({
-          estado: "disponible",
-          actualizado_en: new Date().toISOString()
-        }).eq("id", v.unidad_id));
-      } catch (e) {
-        aviso = "Venta eliminada, pero no se pudo liberar el equipo: " + errorDe(e);
-      }
-    }
-    toast(aviso || "Venta eliminada", aviso ? "error" : "ok");
+    await db(sb.rpc("eliminar_venta_equipo", { p_venta_id: v.id }));
+    toast("Venta eliminada y accesorios devueltos al stock");
     cerrarModal();
     pintarEquipos();
   } catch (err) { toast(errorDe(err), "error"); }
@@ -708,7 +696,17 @@ async function modalVentaEq() {
     .order("modelo");
   if (origenEq) q = q.eq("origen", origenEq);
   var unidades = [];
+  var accesoriosStock = [];
   try { unidades = await db(q); } catch (e) { unidades = []; }
+  try {
+    accesoriosStock = await db(
+      sb.from("v_accesorio_stock")
+        .select("*")
+        .eq("activo", true)
+        .gt("stock", 0)
+        .order("nombre")
+    );
+  } catch (e) { accesoriosStock = []; }
 
   abrirModal(
     "<h3>Nueva venta de equipo</h3>" +
@@ -738,6 +736,13 @@ async function modalVentaEq() {
         '<div><label class="lb">De quién es</label>' + selectDeQuien("ev-dequien", "SNEIDER") + '</div>' +
         '<div><label class="lb">Estado del equipo</label><select id="ev-estado"><option value="vendido">Vendido</option><option value="en_reparacion">En reparación</option><option value="disponible">Disponible</option></select></div>' +
       "</div>" +
+      '<div class="box-head" style="margin-top:14px"><h3>Accesorios incluidos</h3>' +
+        '<button type="button" class="btn-ghost btn-sm" id="ev-add-acc"><i class="ti ti-plus"></i> Agregar</button></div>' +
+      '<p class="mini-nota">Se descuentan del inventario de accesorios. En equipos de Sneider se carga el costo FIFO; en Sociedad escribes el valor que el negocio de equipos le paga al de accesorios.</p>' +
+      '<div class="fila-eq-acc-head"><span>Producto</span><span>Cant.</span><span>Costo FIFO</span><span>Valor al equipo</span><span class="der">Subtotal</span><span></span></div>' +
+      '<div id="ev-acc-items"></div>' +
+      '<div class="res-linea mini"><span>Accesorios al equipo</span><b id="ev-acc-total">$0</b></div>' +
+      '<div id="ev-acc-dl-wrap"></div>' +
       '<div id="ev-financiacion" class="box oculto" style="margin-top:12px;margin-bottom:0">' +
         '<div class="grid-2-in">' +
           '<div><label class="lb">Cuota inicial</label><input id="ev-inicial" type="number" value="0"></div>' +
@@ -759,6 +764,141 @@ async function modalVentaEq() {
         '<button type="submit" class="btn"><i class="ti ti-check"></i> Registrar venta</button></div>' +
     "</form>", "ancho"
   );
+
+  function eqAccDatalist() {
+    return '<datalist id="ev-acc-dl">' + (accesoriosStock || []).map(function (p) {
+      return '<option value="' + esc(p.nombre) + '">' +
+        esc((p.categoria || "General") + " · Stock " + p.stock + " · " + cop(p.precio)) +
+        "</option>";
+    }).join("") + "</datalist>";
+  }
+
+  function eqAccProductoPorNombre(nombre) {
+    var n = normalizarTexto(nombre);
+    if (!n) return null;
+    return (accesoriosStock || []).find(function (p) {
+      return normalizarTexto(p.nombre) === n;
+    }) || null;
+  }
+
+  function eqAccTransferencia() {
+    var origen = $("#ev-origen") ? $("#ev-origen").value : "SNEIDER";
+    var total = 0;
+    $$("#ev-acc-items .fila-eq-acc").forEach(function (f) {
+      var cant = numCantidad($(".ea-cant", f)) || 1;
+      var costo = num($(".ea-costo", f).value);
+      var valor = origen === "SNEIDER" ? costo : num($(".ea-valor", f).value);
+      total += cant * valor;
+    });
+    return total;
+  }
+
+  function eqAccPintarTotales() {
+    if (!$("#ev-acc-items") || !$("#ev-total")) return;
+    var origen = $("#ev-origen") ? $("#ev-origen").value : "SNEIDER";
+    $$("#ev-acc-items .fila-eq-acc").forEach(function (f) {
+      var cant = numCantidad($(".ea-cant", f)) || 1;
+      var costo = num($(".ea-costo", f).value);
+      var valor = origen === "SNEIDER" ? costo : num($(".ea-valor", f).value);
+      if (origen === "SNEIDER") $(".ea-valor", f).value = costo;
+      $(".ea-sub", f).textContent = cop(cant * valor);
+    });
+    financiacion();
+  }
+
+  function eqAccModoOrigen() {
+    var esSneider = ($("#ev-origen") ? $("#ev-origen").value : "SNEIDER") === "SNEIDER";
+    $$("#ev-acc-items .fila-eq-acc").forEach(function (f) {
+      var v = $(".ea-valor", f);
+      var c = $(".ea-costo", f);
+      var actual = num(v.value);
+      var costo = num(c.value);
+      if (esSneider) {
+        if (!v.readOnly) v.dataset.valorSociedad = v.value;
+        v.readOnly = true;
+        v.value = costo;
+        v.title = "Se usa el costo FIFO";
+      } else {
+        v.readOnly = false;
+        v.title = "Valor que paga el negocio de equipos";
+        var guardado = num(v.dataset.valorSociedad || 0);
+        var precio = num(v.dataset.precio || 0);
+        if (!actual || actual === costo) v.value = guardado || precio || actual;
+      }
+    });
+  }
+
+  let _eaCostoTimer = null;
+
+  function eqAccProgramarCosto() {
+    clearTimeout(_eaCostoTimer);
+    _eaCostoTimer = setTimeout(eqAccCostoFifo, 250);
+  }
+
+  async function eqAccCostoFifo() {
+    if (!$("#ev-acc-items")) return;
+    var filas = $$("#ev-acc-items .fila-eq-acc");
+    for (var i = 0; i < filas.length; i++) {
+      var f = filas[i];
+      var p = eqAccProductoPorNombre($(".ea-prod", f).value);
+      var cant = numCantidad($(".ea-cant", f)) || 1;
+      if (!p) { $(".ea-costo", f).value = 0; continue; }
+      try {
+        var costo = await db(sb.rpc("costo_fifo", { p_producto_id: p.id, p_cantidad: cant }));
+        $(".ea-costo", f).value = Math.round(Number(costo || 0));
+      } catch (e) {
+        $(".ea-costo", f).value = Math.round(Number(p.costo_promedio || 0) * cant);
+      }
+    }
+    eqAccPintarTotales();
+  }
+
+  function eqAccFila() {
+    var div = document.createElement("div");
+    div.className = "fila-eq-acc";
+    div.innerHTML =
+      '<input class="ea-prod" list="ev-acc-dl" placeholder="Accesorio…">' +
+      '<input class="ea-cant" type="number" min="1" step="1" value="1" title="Cantidad">' +
+      '<input class="ea-costo" type="number" value="0" readonly title="Costo FIFO">' +
+      '<input class="ea-valor" type="number" value="0" title="Valor al equipo">' +
+      '<span class="ea-sub mono">$0</span>' +
+      '<button type="button" class="x" data-quitar-ea title="Quitar"><i class="ti ti-x"></i></button>';
+    $("#ev-acc-items").appendChild(div);
+    eqAccModoOrigen();
+    eqAccPintarTotales();
+  }
+
+  function eqAccLeer() {
+    var origen = $("#ev-origen").value;
+    var items = [];
+    var cantidades = {};
+    $$("#ev-acc-items .fila-eq-acc").forEach(function (f) {
+      var nombre = $(".ea-prod", f).value.trim();
+      if (!nombre) return;
+      var p = eqAccProductoPorNombre(nombre);
+      if (!p) throw new Error('Accesorio no encontrado: "' + nombre + '"');
+      var cant = numCantidad($(".ea-cant", f));
+      if (!(cant > 0)) throw new Error("La cantidad de " + p.nombre + " debe ser mayor a 0.");
+      var valor = origen === "SNEIDER" ? num($(".ea-costo", f).value) : num($(".ea-valor", f).value);
+      if (valor < 0) throw new Error("El valor de " + p.nombre + " no puede ser negativo.");
+      cantidades[p.id] = (cantidades[p.id] || 0) + cant;
+      items.push({
+        producto_id: p.id,
+        descripcion: p.nombre,
+        cantidad: cant,
+        precio_unitario: valor
+      });
+    });
+    Object.keys(cantidades).forEach(function (id) {
+      var p = (accesoriosStock || []).find(function (x) { return String(x.id) === String(id); });
+      if (p && cantidades[id] > Number(p.stock || 0) + 0.0001) {
+        throw new Error("Stock insuficiente de " + p.nombre + ": hay " + p.stock + " y se necesitan " + cantidades[id] + ".");
+      }
+    });
+    return items;
+  }
+
+  $("#ev-acc-dl-wrap").innerHTML = eqAccDatalist();
 
   function financiacion() {
     var contado = Math.round(num($("#ev-total").value));
@@ -785,7 +925,10 @@ async function modalVentaEq() {
     $("#ev-fin-total").textContent = cop(totalCobrar);
     $("#ev-total-reg").textContent = cop(totalReg);
 
-    var g = totalReg - num($("#ev-costo").value) - comision - num($("#ev-envio").value) - num($("#ev-gastos").value);
+    var accesorios = eqAccTransferencia();
+    if ($("#ev-acc-total")) $("#ev-acc-total").textContent = cop(accesorios);
+
+    var g = totalReg - num($("#ev-costo").value) - comision - num($("#ev-envio").value) - num($("#ev-gastos").value) - accesorios;
     $("#ev-ganancia").textContent = cop(g);
     $("#ev-ganancia").className = g < 0 ? "rojo" : "verde";
 
@@ -837,7 +980,8 @@ async function modalVentaEq() {
   $("#ev-tipo").addEventListener("change", toggleFinanciacion);
   $("#ev-origen").addEventListener("change", function () {
     aplicarReglaVenta();
-    financiacion();
+    eqAccModoOrigen();
+    eqAccPintarTotales();
   });
   $("#ev-dequien").addEventListener("change", financiacion);
   $$("#ev-total, #ev-costo, #ev-envio, #ev-gastos, #ev-inicial, #ev-ncuotas, #ev-primer-pago").forEach(function (el) {
@@ -859,7 +1003,44 @@ async function modalVentaEq() {
     $("#ev-origen").value = u.origen || "SNEIDER";
     setDeQuien("ev-dequien", u.de_quien_es || "SNEIDER");
     aplicarReglaVenta();
-    financiacion();
+    eqAccModoOrigen();
+    eqAccPintarTotales();
+  });
+
+  $("#ev-add-acc").addEventListener("click", function () { eqAccFila(); });
+  $("#ev-acc-items").addEventListener("input", function (e) {
+    if (!e.target.closest(".fila-eq-acc")) return;
+    if (e.target.classList.contains("ea-valor") && !e.target.readOnly) {
+      e.target.dataset.valorSociedad = e.target.value;
+    }
+    if (e.target.classList.contains("ea-cant")) eqAccProgramarCosto();
+    eqAccPintarTotales();
+  });
+  $("#ev-acc-items").addEventListener("change", function (e) {
+    var f = e.target.closest(".fila-eq-acc");
+    if (!f) return;
+    if (e.target.classList.contains("ea-prod")) {
+      var p = eqAccProductoPorNombre(e.target.value);
+      if (p) {
+        var cant = numCantidad($(".ea-cant", f)) || 1;
+        $(".ea-costo", f).value = Math.round(Number(p.costo_promedio || 0) * cant);
+        $(".ea-valor", f).value = Number(p.precio || 0);
+        $(".ea-valor", f).dataset.precio = String(Number(p.precio || 0));
+        $(".ea-valor", f).dataset.valorSociedad = String(Number(p.precio || 0));
+        eqAccModoOrigen();
+      }
+      eqAccProgramarCosto();
+      eqAccPintarTotales();
+    } else if (e.target.classList.contains("ea-cant")) {
+      eqAccProgramarCosto();
+      eqAccPintarTotales();
+    }
+  });
+  $("#ev-acc-items").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-quitar-ea]");
+    if (!b) return;
+    b.closest(".fila-eq-acc").remove();
+    eqAccPintarTotales();
   });
 
   $("#form-eq-venta").addEventListener("submit", async function (e) {
@@ -917,6 +1098,8 @@ async function modalVentaEq() {
         throw new Error("El costo, el envío y los gastos no pueden ser negativos.");
       }
 
+      var agregados = eqAccLeer();
+
       var pagos = inicial > 0 ? [{
         monto: inicial,
         metodo: $("#ev-metodo").value,
@@ -930,11 +1113,11 @@ async function modalVentaEq() {
       }) || null;
 
       if (tipo === "cuotas") {
-        modalDatosContratoEq({ venta: venta, pagos: pagos, unidad: unidadSel });
+        modalDatosContratoEq({ venta: venta, pagos: pagos, unidad: unidadSel, agregados: agregados });
         return;
       }
 
-      await registrarVentaEq(venta, pagos, null);
+      await registrarVentaEq(venta, pagos, null, agregados);
     } catch (err) { toast(errorDe(err), "error"); }
   });
 }
@@ -942,13 +1125,13 @@ async function modalVentaEq() {
 /* Crea la venta y, si viene de una venta a cuotas, genera el contrato Word.
    El contrato no se guarda en Supabase: queda en memoria para poder
    descargarlo otra vez mientras la página siga abierta. */
-async function registrarVentaEq(venta, pagos, contratoBase) {
+async function registrarVentaEq(venta, pagos, contratoBase, agregados) {
   try {
-    var ventaId = await db(sb.rpc("crear_venta_equipo", { p_venta: venta, p_pagos: pagos, p_agregados: [] }));
+    var ventaId = await db(sb.rpc("crear_venta_equipo", { p_venta: venta, p_pagos: pagos, p_agregados: agregados || [] }));
     var syncErr = await sincronizarUnidadVenta(venta);
     cerrarModal();
     if (syncErr) toast("Venta registrada, pero no se actualizó el inventario: " + syncErr, "error");
-    else toast("Venta de equipo registrada");
+    else toast((agregados && agregados.length) ? "Venta de equipo registrada con accesorios" : "Venta de equipo registrada");
     pintarEquipos();
 
     var nueva = null;
@@ -1081,7 +1264,7 @@ function modalDatosContratoEq(ctx) {
       if (!base.equipo.equipo || !base.equipo.serial || !base.equipo.imei1) {
         throw new Error("Completa el equipo, el serial y el IMEI 1.");
       }
-      await registrarVentaEq(ctx.venta, ctx.pagos, base);
+      await registrarVentaEq(ctx.venta, ctx.pagos, base, ctx.agregados);
     } catch (err) { toast(errorDe(err), "error"); }
   });
 }
@@ -1162,8 +1345,17 @@ async function modalDetalleEq(v) {
           return "<tr><td>" + fdatetime(p.fecha) + "</td><td>" + (p.cuota_id ? "#" + (cuotaNum[p.cuota_id] || "—") : "General") + "</td><td>" + esc(p.tipo) + "</td><td>" + badgeMetodo(p.metodo) + "</td><td>" + esc(p.nota || "—") + "</td><td class=\"der mono\">" + cop(p.monto) + "</td>" +
             '<td class="der"><button class="x" data-borrar-pago-eq="' + p.id + '" title="Eliminar pago"><i class="ti ti-trash"></i></button></td></tr>';
         }).join("") + "</tbody></table></div>" : '<p class="mini-vacio">Sin pagos.</p>') +
-      (agregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Agregados</h3></div><div class="datos">' +
-        agregados.map(function (a) { return filaDato(a.descripcion, cop(a.precio_unitario)); }).join("") + "</div>" : "") +
+      (agregados.length ? '<div class="box-head" style="margin-top:14px"><h3>Accesorios incluidos</h3></div>' +
+        '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Producto</th><th class="der">Cant.</th><th class="der">Costo FIFO</th><th class="der">Valor al equipo</th><th class="der">Subtotal</th></tr></thead><tbody>' +
+        agregados.map(function (a) {
+          var cant = Number(a.cantidad || 0);
+          var valor = Number(a.precio_unitario || 0);
+          return "<tr><td>" + esc(a.descripcion) + '</td><td class="der mono">' + cant + '</td><td class="der mono">' + cop(a.costo_total) + '</td><td class="der mono">' + cop(valor) + '</td><td class="der mono">' + cop(valor * cant) + "</td></tr>";
+        }).join("") + "</tbody></table></div>" +
+        '<div class="res-linea mini"><span>Total accesorios al equipo</span><b>' +
+          cop(agregados.reduce(function (s, a) { return s + Number(a.precio_unitario || 0) * Number(a.cantidad || 0); }, 0)) +
+        "</b></div>" +
+        '<p class="mini-nota">La ganancia del equipo ya descuenta este valor. En Sneider corresponde al costo FIFO; en Sociedad, al valor definido para el negocio de equipos.</p>' : "") +
       '<div class="modal-acciones">' +
         (contrato && contrato.numero ? '<button type="button" class="btn" id="eq-contrato" title="Contrato ' + esc(contrato.numero) + '"><i class="ti ti-file-text"></i> Descargar contrato</button>' : "") +
         '<button type="button" class="btn-ghost" id="eq-editar-venta"><i class="ti ti-edit"></i> Editar venta</button>' +
@@ -1225,6 +1417,7 @@ async function modalDetalleEq(v) {
 }
 
 function modalEditarVentaEq(v) {
+  var tieneAgregados = Number(v.costo_agregados || 0) > 0;
   abrirModal(
     "<h3>Editar venta #" + v.numero + "</h3>" +
     '<form id="form-eq-edit-venta" class="form-modal">' +
@@ -1251,12 +1444,17 @@ function modalEditarVentaEq(v) {
             return '<option value="' + x + '"' + (v.estado_equipo === x ? " selected" : "") + ">" + x + "</option>";
           }).join("") + "</select></div>" +
       "</div>" +
-      '<p class="mini-nota">El plan de cuotas no se modifica desde aquí: usa las acciones de cada cuota en el detalle. Para cambiar el total, elimina y vuelve a crear la venta.</p>' +
+      '<p class="mini-nota">' + (tieneAgregados ? "Esta venta tiene accesorios incluidos: el origen y el propietario no se pueden cambiar. " : "") + "El plan de cuotas no se modifica desde aquí: usa las acciones de cada cuota en el detalle. Para cambiar el total, elimina y vuelve a crear la venta.</p>" +
       '<label class="lb">Notas</label><input id="ve-notas" value="' + esc(v.notas || "") + '">' +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
         '<button type="submit" class="btn"><i class="ti ti-device-floppy"></i> Guardar</button></div>' +
     "</form>", "ancho"
   );
+
+  if (tieneAgregados) {
+    $("#ve-origen").disabled = true;
+    $("#ve-dequien").disabled = true;
+  }
 
   var reglaCambiada = false;
 
@@ -1267,7 +1465,7 @@ function modalEditarVentaEq(v) {
       if (forzar) setDeQuien("ve-dequien", "SNEIDER");
       deq.disabled = true;
     } else {
-      deq.disabled = false;
+      deq.disabled = !!tieneAgregados;
     }
 
     var gamboa = esComisionGamboa(origen, deq.value);
