@@ -24,6 +24,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Cierre de órdenes canceladas/no reparables con diagnóstico opcional y devolución de abonos — requiere `sql/28_cierre_ordenes.sql` y `sql/29_limpieza_cierres.sql`
 - ✅ Supabase ordenada: índices trigram, cartera, permisos y comentarios — requiere `sql/30_orden_supabase.sql`
 - ✅ Órdenes canceladas antiguas en $0 y abonos devueltos — requiere `sql/31_canceladas_cero.sql`
+- ✅ Módulo de equipos para repuestos, venta de piezas y uso de piezas en reparaciones — requiere `sql/32_repuestos_donantes.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -65,6 +66,7 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 22 | `sql/29_limpieza_cierres.sql` | Deja las órdenes viejas cerradas con saldo $0 (diagnóstico o devolución histórica) |
 | 23 | `sql/30_orden_supabase.sql` | Índices trigram y de cartera, permisos, comentarios y limpieza de objetos |
 | 24 | `sql/31_canceladas_cero.sql` | Deja las órdenes canceladas antiguas en $0 y registra la devolución de sus abonos |
+| 25 | `sql/32_repuestos_donantes.sql` | Equipos para repuestos, piezas, ventas externas y uso interno en reparaciones |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -163,6 +165,9 @@ debe     = cobrado − (suma de abonos − devoluciones)
 - Si el cliente había abonado y se le devuelve el dinero, queda una **devolución** registrada: resta de la caja, de lo cobrado y del abono de la orden.
 - Las órdenes cerradas **no suman cartera ni deuda** del cliente; solo aportan el diagnóstico final a lo facturado.
 - Las **órdenes canceladas antiguas** quedaron en **$0**. Si tenían abonos, se registraron como **devolución histórica** (`sql/31_canceladas_cero.sql`).
+- Cuando una reparación usa una pieza del **inventario de repuestos**, el negocio de repuestos se la vende al negocio de reparaciones al valor que definas. Ese valor es costo de la reparación y recuperación del equipo; el resto es mano de obra.
+- La ganancia del negocio de repuestos se realiza cuando las **ventas directas + piezas usadas en reparaciones** superan el costo total del equipo.
+- Las ventas internas de repuestos a reparaciones **no se suman dos veces** al facturado: ya están dentro del valor de la reparación.
 
 ---
 
@@ -184,6 +189,7 @@ js/
   contrato-texto.js texto del contrato de compraventa (editable)
   contrato.js       generador del contrato en Word
   equipos.js       inventario, ventas, cuotas y créditos
+  repuestos.js     equipos para repuestos, piezas y uso en reparaciones
 sql/               esquema, seguridad y migraciones (sin datos reales)
 ```
 
@@ -229,6 +235,19 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - **Inventario ampliado**: IMEI 1 obligatorio, IMEI 2, serial/S/N, proveedor y contacto del proveedor.
 - **Gastos del equipo**: lista dinámica de descripción y valor. El costo total es `costo + gastos` y se usa al vender.
 - **Comisión automática** según origen y propietario; en los demás casos la comisión es 0.
+
+### Repuestos / despiece
+- **Equipos para repuestos**: marca, modelo, IMEI/serial, costo, gastos, proveedor y fecha de compra.
+- **Catálogo de piezas** por tipo de equipo (celular, tablet, portátil u otro), con piezas personalizadas.
+- Botón **Equipo completo** para marcar todas las piezas como disponibles; las dañadas o no incluidas se desmarcan.
+- Las piezas dañadas se pueden volver a marcar disponibles si se reparan.
+- **Venta de piezas sueltas** de contado, con cliente opcional y pago en caja.
+- **Recuperación del costo**: el módulo muestra cuánto se ha recuperado y cuánta ganancia ha dejado el equipo. La ganancia empieza cuando las ventas superan el costo total.
+- **Uso en reparaciones**: al agregar un servicio se puede indicar si el repuesto se compró a un proveedor o se sacó del inventario de despiece.
+- Si se saca del inventario, se elige la pieza, se define el **valor que se le vende al negocio de reparaciones** y ese valor queda como costo de la reparación. El resto es mano de obra.
+- La pieza pasa a **usada en reparación** y se descuenta del inventario de repuestos. Si se devuelve, el botón **Devolver pieza al inventario** la libera y quita el costo de la reparación.
+- **Negocios separados**: el negocio de repuestos vende la pieza al negocio de reparaciones. Cada uno muestra su ganancia y el reporte total suma las dos.
+- Requiere `sql/32_repuestos_donantes.sql`.
 
 ### Modales
 - Las modales **no se cierran** al hacer clic fuera, al arrastrar hacia el fondo ni con `Escape`.

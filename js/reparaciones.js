@@ -426,6 +426,7 @@ async function vistaNueva() {
             '<div class="res-linea mini"><span>Gastos</span><b id="t-gastos">$0</b></div>' +
             '<div class="res-linea mini"><span>Envíos</span><b id="t-envio">$0</b></div>' +
             '<div class="res-linea mini"><span>Descuento</span><b id="t-descuento">$0</b></div>' +
+            '<div class="res-linea mini"><span>Mano de obra</span><b id="t-mano-obra">$0</b></div>' +
             '<div class="sep"></div>' +
             '<div class="res-linea"><span>Ganancia</span><b id="t-ganancia">$0</b></div>' +
             '<div class="sep"></div>' +
@@ -508,6 +509,249 @@ async function vistaNueva() {
   recalcularForm();
 }
 
+/* ======================= REPUESTO DEL SERVICIO ======================= */
+function componenteDesdeItem(item) {
+  if (!item || item.origen_repuesto !== "inventario") return null;
+  var c = Array.isArray(item.repuesto_donante_componentes)
+    ? item.repuesto_donante_componentes[0]
+    : item.repuesto_donante_componentes;
+  if (c) {
+    var d = Array.isArray(c.repuesto_donantes) ? c.repuesto_donantes[0] : (c.repuesto_donantes || {});
+    return {
+      componente_id: c.id,
+      nombre: c.nombre,
+      marca: d.marca || "",
+      modelo: d.modelo || "",
+      donante_numero: d.numero || null,
+      precio_estimado: Number(item.costo_repuestos || 0)
+    };
+  }
+  return {
+    componente_id: item.donante_componente_id,
+    nombre: "Pieza del inventario",
+    marca: "",
+    modelo: "",
+    donante_numero: null,
+    precio_estimado: Number(item.costo_repuestos || 0)
+  };
+}
+
+function etiquetaBotonRepuesto(res) {
+  if (res.origen_repuesto === "inventario") {
+    return "Inv: " + (res.componente ? res.componente.nombre : "Elegir pieza");
+  }
+  if (res.origen_repuesto === "proveedor") return "Proveedor";
+  return "Sin repuesto";
+}
+
+function actualizarBotonRepuesto(btn, res) {
+  if (!btn) return;
+  btn.dataset.origen = res.origen_repuesto || "ninguno";
+  btn.dataset.componenteId = res.donante_componente_id || "";
+  btn.dataset.costo = Number(res.costo_repuestos || 0);
+  btn.dataset.proveedor = res.proveedor_repuesto || "";
+  btn.dataset.componente = res.componente ? JSON.stringify(res.componente) : "";
+  btn.textContent = etiquetaBotonRepuesto(res);
+  var titulo = "Sin repuesto";
+  if (res.origen_repuesto === "proveedor") {
+    titulo = "Repuesto comprado a proveedor" + (res.proveedor_repuesto ? " · " + res.proveedor_repuesto : "");
+  } else if (res.origen_repuesto === "inventario" && res.componente) {
+    var c = res.componente;
+    titulo = "#D-" + String(c.donante_numero || "").padStart(4, "0") + " · " +
+      [c.marca, c.modelo].filter(Boolean).join(" ") + " · " + c.nombre + " · " + cop(res.costo_repuestos);
+  }
+  btn.title = titulo;
+
+  var fila = btn.closest(".fila-item");
+  var cant = fila ? $(".it-cant", fila) : $("#it-cant");
+  if (cant) {
+    if (res.origen_repuesto === "inventario") {
+      cant.value = 1;
+      cant.disabled = true;
+    } else {
+      cant.disabled = false;
+    }
+  }
+}
+
+function componentesSeleccionados(excluirBtn) {
+  var ids = [];
+  $$(".it-repuesto-btn").forEach(function (b) {
+    if (b === excluirBtn) return;
+    if (b.dataset.origen === "inventario" && b.dataset.componenteId) {
+      ids.push(Number(b.dataset.componenteId));
+    }
+  });
+  return ids;
+}
+
+function modalElegirPiezaRepuesto(excluir, callback) {
+  var piezas = [];
+  abrirModal(
+    "<h3>Elegir pieza del inventario</h3>" +
+    '<div class="f-busca"><i class="ti ti-search"></i><input id="rp-buscar" placeholder="Buscar marca, modelo o pieza..." autocomplete="off"></div>' +
+    '<div id="rp-lista" class="rep-picker-lista">' + cargando() + "</div>" +
+    '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button></div>'
+  );
+
+  async function cargar(texto) {
+    var cont = $("#rp-lista");
+    if (!cont) return;
+    cont.innerHTML = cargando();
+    try {
+      piezas = await componentesDisponiblesRepuesto(texto, excluir);
+      cont.innerHTML = piezas.length
+        ? piezas.map(function (p) {
+            return '<button type="button" class="rep-picker-item" data-pieza-id="' + p.componente_id + '">' +
+              '<div><b>' + esc([p.marca, p.modelo].filter(Boolean).join(" ")) + "</b>" +
+                '<small>#D-' + String(p.donante_numero).padStart(4, "0") + " · " + esc(p.componente) + "</small></div>" +
+              '<div class="der"><b class="mono">' + cop(p.precio_estimado) + "</b>" +
+                '<small class="block">Pendiente ' + cop(p.pendiente) + "</small></div>" +
+            "</button>";
+          }).join("")
+        : vacio("No hay piezas disponibles con esa búsqueda.", "ti-tools");
+    } catch (e) {
+      cont.innerHTML = vacio(errorDe(e), "ti-alert-triangle");
+    }
+  }
+
+  $("#rp-buscar").addEventListener("input", debounce(function () { cargar(this.value); }, 200));
+  $("#rp-lista").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-pieza-id]");
+    if (!b) return;
+    var p = piezas.find(function (x) { return String(x.componente_id) === String(b.dataset.piezaId); });
+    if (!p) return;
+    cerrarModal();
+    callback(p);
+  });
+  cargar("");
+}
+
+function configurarRepuestoItem(datos, callback) {
+  datos = datos || {};
+  var seleccion = {
+    origen: datos.origen_repuesto || "ninguno",
+    componente: datos.componente || null,
+    costo: Number(datos.costo_repuestos || 0),
+    proveedor: datos.proveedor_repuesto || ""
+  };
+  var precioLinea = Number(datos.precio_linea || 0) * (Number(datos.cantidad) || 1);
+
+  function html() {
+    return "<h3>Repuesto del servicio</h3>" +
+      '<p class="modal-sub">Define si el repuesto lo compraste a un proveedor o lo sacaste del inventario de despiece.</p>' +
+      '<form id="form-rep-item" class="form-modal">' +
+        '<label class="lb">Origen del repuesto</label>' +
+        '<select id="ri-origen">' +
+          '<option value="ninguno"' + (seleccion.origen === "ninguno" ? " selected" : "") + ">Sin repuesto / solo mano de obra</option>" +
+          '<option value="proveedor"' + (seleccion.origen === "proveedor" ? " selected" : "") + ">Comprado a proveedor</option>" +
+          '<option value="inventario"' + (seleccion.origen === "inventario" ? " selected" : "") + ">Del inventario de despiece</option>" +
+        "</select>" +
+        '<div id="ri-proveedor" class="' + (seleccion.origen === "proveedor" ? "" : "oculto") + '">' +
+          '<label class="lb">Costo del repuesto</label>' +
+          '<input id="ri-costo-prov" type="number" inputmode="numeric" min="0" value="' + (seleccion.origen === "proveedor" ? seleccion.costo : 0) + '">' +
+          '<label class="lb">Proveedor (opcional)</label>' +
+          '<input id="ri-proveedor-nombre" value="' + esc(seleccion.proveedor || "") + '">' +
+        "</div>" +
+        '<div id="ri-inventario" class="' + (seleccion.origen === "inventario" ? "" : "oculto") + '">' +
+          '<label class="lb">Pieza del inventario</label>' +
+          '<div id="ri-pieza-resumen" class="rep-pieza-resumen">' + resumenPieza(seleccion.componente) + "</div>" +
+          '<button type="button" class="btn-ghost btn-sm" id="ri-elegir"><i class="ti ti-search"></i> Elegir pieza</button>' +
+          '<label class="lb">Valor asignado a la reparación</label>' +
+          '<input id="ri-valor" type="number" inputmode="numeric" min="0" value="' + (seleccion.origen === "inventario" ? seleccion.costo : 0) + '">' +
+          '<p class="mini" id="ri-sugerido">' + (seleccion.componente ? "Valor estimado: " + cop(seleccion.componente.precio_estimado) + ". Puedes cambiarlo." : "Elige una pieza para ver su valor estimado.") + "</p>" +
+        "</div>" +
+        '<div class="rep-mano-obra" id="ri-mano-obra"></div>' +
+        '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+          '<button class="btn" id="ri-guardar"><i class="ti ti-check"></i> Aplicar</button></div>' +
+      "</form>";
+  }
+
+  function resumenPieza(c) {
+    if (!c) return '<span class="mini">Sin pieza seleccionada.</span>';
+    return "<b>#D-" + String(c.donante_numero || "").padStart(4, "0") + " · " + esc([c.marca, c.modelo].filter(Boolean).join(" ")) + "</b>" +
+      "<small class=\"block\">" + esc(c.nombre) + " · Estimado " + cop(c.precio_estimado) + "</small>";
+  }
+
+  function actualizarManoObra() {
+    var el = $("#ri-mano-obra");
+    if (!el) return;
+    var origen = $("#ri-origen").value;
+    var valor = origen === "inventario" ? num($("#ri-valor").value) : (origen === "proveedor" ? num($("#ri-costo-prov").value) : 0);
+    if (precioLinea > 0) {
+      el.innerHTML = "Mano de obra de esta línea: <b class=\"" + (precioLinea - valor < 0 ? "rojo" : "verde") + "\">" + cop(precioLinea - valor) + "</b>";
+    } else {
+      el.innerHTML = "La mano de obra se calcula con el precio del servicio.";
+    }
+  }
+
+  abrirModal(html());
+
+  function toggleOrigen() {
+    var o = $("#ri-origen").value;
+    $("#ri-proveedor").classList.toggle("oculto", o !== "proveedor");
+    $("#ri-inventario").classList.toggle("oculto", o !== "inventario");
+    actualizarManoObra();
+  }
+
+  $("#ri-origen").addEventListener("change", toggleOrigen);
+  $("#ri-costo-prov").addEventListener("input", actualizarManoObra);
+  $("#ri-valor").addEventListener("input", actualizarManoObra);
+
+  $("#ri-elegir").addEventListener("click", function () {
+    var actual = {
+      origen_repuesto: "inventario",
+      componente: seleccion.componente,
+      costo_repuestos: num($("#ri-valor").value),
+      proveedor_repuesto: ""
+    };
+    modalElegirPiezaRepuesto(componentesSeleccionados(), function (p) {
+      configurarRepuestoItem({
+        origen_repuesto: "inventario",
+        componente: p,
+        costo_repuestos: Number(p.precio_estimado || 0) > 0 ? Number(p.precio_estimado) : actual.costo_repuestos,
+        proveedor_repuesto: "",
+        precio_linea: precioLinea,
+        cantidad: 1
+      }, callback);
+    });
+  });
+
+  $("#form-rep-item").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var origen = $("#ri-origen").value;
+    var costo = 0;
+    var proveedor = null;
+    var componente = null;
+
+    if (origen === "proveedor") {
+      costo = num($("#ri-costo-prov").value);
+      proveedor = $("#ri-proveedor-nombre").value.trim() || null;
+    } else if (origen === "inventario") {
+      componente = seleccion.componente;
+      if (!componente) { toast("Elige una pieza del inventario.", "error"); return; }
+      costo = num($("#ri-valor").value);
+    }
+
+    if (costo < 0) { toast("El valor no puede ser negativo.", "error"); return; }
+
+    callback({
+      origen_repuesto: origen,
+      componente: componente,
+      donante_componente_id: componente ? componente.componente_id : null,
+      costo_repuestos: costo,
+      proveedor_repuesto: proveedor
+    });
+    cerrarModal();
+  });
+
+  toggleOrigen();
+  setTimeout(function () {
+    var foco = $("#ri-origen");
+    if (foco) foco.focus();
+  }, 50);
+}
+
 function agregarFilaItem(datos) {
   var d = datos || {};
   var div = document.createElement("div");
@@ -516,24 +760,51 @@ function agregarFilaItem(datos) {
     '<input class="it-serv" list="lista-servicios" placeholder="Servicio (buscar…)" value="' + esc(d.descripcion || "") + '" required>' +
     '<input class="it-cant" type="number" min="0.5" step="0.5" value="' + (d.cantidad || 1) + '" title="Cantidad">' +
     '<input class="it-precio" type="number" inputmode="numeric" placeholder="Cobrado" value="' + (d.precio_unitario || "") + '" title="Cobrado">' +
-    '<input class="it-repuestos" type="number" inputmode="numeric" placeholder="Repuesto" value="' + (d.costo_repuestos || "") + '" title="Costo de repuesto">' +
+    '<button type="button" class="it-repuesto-btn" data-origen="ninguno" data-componente-id="" data-costo="0" data-proveedor="" title="Repuesto">Sin repuesto</button>' +
     '<input class="it-costo" type="number" inputmode="numeric" placeholder="Gastos total" value="' + (d.costo_unitario || "") + '" title="Gastos totales del trabajo (no se multiplican por la cantidad)">' +
     '<input class="it-envio" type="number" inputmode="numeric" placeholder="Envío" value="' + (d.envio || "") + '" title="Envío">' +
     '<span class="it-sub mono">$0</span>' +
     '<button type="button" class="x" data-quitar title="Quitar"><i class="ti ti-x"></i></button>';
   $("#items").appendChild(div);
+
+  var btn = $(".it-repuesto-btn", div);
+  actualizarBotonRepuesto(btn, {
+    origen_repuesto: d.origen_repuesto || "ninguno",
+    componente: d.componente || null,
+    costo_repuestos: d.costo_repuestos || 0,
+    proveedor_repuesto: d.proveedor_repuesto || ""
+  });
+
+  btn.addEventListener("click", function () {
+    configurarRepuestoItem({
+      origen_repuesto: btn.dataset.origen,
+      componente: btn.dataset.componente ? JSON.parse(btn.dataset.componente) : null,
+      costo_repuestos: Number(btn.dataset.costo || 0),
+      proveedor_repuesto: btn.dataset.proveedor || "",
+      precio_linea: num($(".it-precio", div).value),
+      cantidad: numCantidad($(".it-cant", div))
+    }, function (res) {
+      actualizarBotonRepuesto(btn, res);
+      recalcularForm();
+    });
+  });
+
   recalcularForm();
 }
 
 function leerItems() {
   return $$("#items .fila-item").map(function (f) {
+    var btn = $(".it-repuesto-btn", f);
     return {
       descripcion: $(".it-serv", f).value.trim(),
       cantidad: numCantidad($(".it-cant", f)) || 1,
       precio_unitario: num($(".it-precio", f).value),
       costo_unitario: num($(".it-costo", f).value),
       envio: num($(".it-envio", f).value),
-      costo_repuestos: num($(".it-repuestos", f).value)
+      costo_repuestos: btn ? Number(btn.dataset.costo || 0) : 0,
+      origen_repuesto: btn ? (btn.dataset.origen || "ninguno") : "ninguno",
+      donante_componente_id: btn && btn.dataset.componenteId ? Number(btn.dataset.componenteId) : null,
+      proveedor_repuesto: btn ? (btn.dataset.proveedor || "") : ""
     };
   }).filter(function (i) { return i.descripcion; });
 }
@@ -600,7 +871,8 @@ function recalcularForm() {
     $(".it-sub", f).textContent = cop(c * p);
   });
 
-  var ganancia = total - desc - costoSer - envio - repuestos;
+  var manoObra = total - desc - repuestos;
+  var ganancia = manoObra - costoSer - envio;
   var debe = total - desc - abono;
 
   $("#t-total").textContent = cop(total - desc);
@@ -608,6 +880,7 @@ function recalcularForm() {
   $("#t-gastos").textContent = cop(costoSer);
   $("#t-envio").textContent = cop(envio);
   $("#t-descuento").textContent = cop(desc);
+  if ($("#t-mano-obra")) $("#t-mano-obra").textContent = cop(manoObra);
   $("#t-ganancia").textContent = cop(ganancia);
   $("#t-ganancia").className = ganancia < 0 ? "rojo" : "verde";
   $("#t-abono").textContent = cop(abono);
@@ -713,6 +986,7 @@ async function vistaOrden(params) {
   var margen = (o.ganancia !== undefined && o.ganancia !== null)
     ? Number(o.ganancia)
     : Number(o.total) - Number(o.costo_servicios || 0) - Number(o.costo_repuestos) - Number(o.envio) - Number(o.gastos);
+  var manoObra = Number(o.total) - Number(o.costo_repuestos || 0);
   var esFinal = ESTADOS_FINALES.indexOf(o.estado) > -1;
   var cerrada = !!(d.cierre);
   var devuelto = (d.devoluciones || []).reduce(function (s, x) { return s + Number(x.monto || 0); }, 0);
@@ -770,14 +1044,30 @@ async function vistaOrden(params) {
           (d.items.length ? '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Servicio</th><th class="der">Cant.</th><th class="der">Cobrado</th><th class="der">Repuesto</th><th class="der">Gastos</th><th class="der">Envío</th><th class="der">Subtotal</th><th></th></tr></thead><tbody>' +
             d.items.map(function (i) {
               var rep = i.tipo === "repuesto";
+              var comp = Array.isArray(i.repuesto_donante_componentes)
+                ? i.repuesto_donante_componentes[0]
+                : i.repuesto_donante_componentes;
+              var don = comp && (Array.isArray(comp.repuesto_donantes) ? comp.repuesto_donantes[0] : comp.repuesto_donantes);
+              var origenTag = "";
+              if (i.origen_repuesto === "inventario") {
+                origenTag = '<small class="block"><span class="tag">Inv: ' +
+                  esc(comp ? comp.nombre : "Pieza") +
+                  (don ? " · #D-" + String(don.numero).padStart(4, "0") : "") + "</span></small>";
+              } else if (i.origen_repuesto === "proveedor") {
+                origenTag = '<small class="block"><span class="tag">Proveedor' +
+                  (i.proveedor_repuesto ? ": " + esc(i.proveedor_repuesto) : "") + "</span></small>";
+              }
+              var devolverBtn = i.donante_componente_id
+                ? '<button class="x" data-devolver-pieza="' + i.id + '" title="Devolver pieza al inventario"><i class="ti ti-arrow-back-up"></i></button>'
+                : "";
               return "<tr><td>" + esc(i.descripcion) + (rep ? ' <span class="tag">Repuesto histórico</span>' : "") + "</td>" +
                 '<td class="der mono">' + i.cantidad + "</td>" +
                 '<td class="der mono">' + cop(i.precio_unitario) + "</td>" +
-                '<td class="der mono">' + cop(rep ? i.costo_unitario : i.costo_repuestos) + "</td>" +
+                '<td class="der mono">' + cop(rep ? i.costo_unitario : i.costo_repuestos) + origenTag + "</td>" +
                 '<td class="der mono">' + (rep ? "—" : cop(i.costo_unitario)) + "</td>" +
                 '<td class="der mono">' + (rep ? "—" : cop(i.envio)) + "</td>" +
                 '<td class="der mono">' + cop(Number(i.precio_unitario) * Number(i.cantidad)) + "</td>" +
-                '<td class="der"><span class="acciones-item">' + (esFinal ? "" :
+                '<td class="der"><span class="acciones-item">' + devolverBtn + (esFinal ? "" :
                   (rep ? "" : '<button class="x" data-editar-item="' + i.id + '" title="Editar"><i class="ti ti-pencil"></i></button>') +
                   '<button class="x" data-borrar-item="' + i.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>') + "</span></td></tr>";
             }).join("") + "</tbody></table></div>"
@@ -827,6 +1117,7 @@ async function vistaOrden(params) {
           '<div class="res-linea mini"><span>Gastos</span><b>' + cop(Number(o.costo_servicios) + Number(o.gastos)) + "</b></div>" +
           '<div class="res-linea mini"><span>Envíos</span><b>' + cop(o.envio) + "</b></div>" +
           '<div class="res-linea mini"><span>Descuento</span><b>' + cop(o.descuento) + "</b></div>" +
+          '<div class="res-linea mini"><span>Mano de obra</span><b class="verde">' + cop(manoObra) + "</b></div>" +
           '<div class="sep"></div>' +
           '<div class="res-linea"><span>Ganancia</span><b class="' + (margen < 0 ? "rojo" : "verde") + '">' + cop(margen) + "</b></div>" +
           '<div class="sep"></div>' +
@@ -996,6 +1287,17 @@ function conectarDetalle(o, d) {
       } catch (e) { toast(errorDe(e), "error"); }
     });
   });
+
+  $$("[data-devolver-pieza]").forEach(function (b) {
+    b.addEventListener("click", async function () {
+      if (!confirm("¿Devolver esta pieza al inventario?\nSe quitará el costo del repuesto de esta reparación.")) return;
+      try {
+        await devolverPiezaOrdenItem(b.dataset.devolverPieza);
+        toast("Pieza devuelta al inventario");
+        recargar();
+      } catch (e) { toast(errorDe(e), "error"); }
+    });
+  });
 }
 
 /* ======================= MODALES ======================= */
@@ -1114,6 +1416,13 @@ function modalEditarItem(o, item) {
 
 function abrirFormItem(o, item, prefill) {
   var editando = !!item;
+  var repuestoItem = {
+    origen_repuesto: item && item.origen_repuesto ? item.origen_repuesto : "ninguno",
+    donante_componente_id: item && item.donante_componente_id ? Number(item.donante_componente_id) : null,
+    costo_repuestos: item ? Number(item.costo_repuestos || 0) : 0,
+    proveedor_repuesto: item ? (item.proveedor_repuesto || "") : "",
+    componente: componenteDesdeItem(item)
+  };
   abrirModal(
     "<h3>" + (editando ? "Editar servicio" : "Agregar servicio") + "</h3>" +
     '<form id="form-item" class="form-modal">' +
@@ -1125,7 +1434,7 @@ function abrirFormItem(o, item, prefill) {
       '<div class="grid-2-in">' +
         '<div><label class="lb">Cantidad</label><input id="it-cant" type="number" min="0.5" step="0.5" value="' + (editando ? item.cantidad : 1) + '"></div>' +
         '<div><label class="lb">Cobrado</label><input id="it-precio" type="number" inputmode="numeric" value="' + (editando ? item.precio_unitario : 0) + '"></div>' +
-        '<div><label class="lb">Repuesto</label><input id="it-repuestos" type="number" inputmode="numeric" value="' + (editando ? (item.costo_repuestos || 0) : 0) + '"></div>' +
+        '<div><label class="lb">Repuesto</label><button type="button" class="it-repuesto-btn" id="it-repuesto-btn" data-origen="ninguno" data-componente-id="" data-costo="0" data-proveedor="">Sin repuesto</button></div>' +
         '<div><label class="lb">Gastos totales</label><input id="it-costo" type="number" inputmode="numeric" value="' + (editando ? item.costo_unitario : 0) + '" title="No se multiplica por la cantidad"></div>' +
         '<div><label class="lb">Envío</label><input id="it-envio" type="number" inputmode="numeric" value="' + (editando ? (item.envio || 0) : 0) + '"></div>' +
       "</div>" +
@@ -1133,6 +1442,22 @@ function abrirFormItem(o, item, prefill) {
         '<button class="btn"><i class="ti ti-' + (editando ? "device-floppy" : "plus") + '"></i> ' + (editando ? "Guardar" : "Agregar") + "</button></div>" +
     "</form>"
   );
+
+  var btnRepuesto = $("#it-repuesto-btn");
+  actualizarBotonRepuesto(btnRepuesto, repuestoItem);
+  btnRepuesto.addEventListener("click", function () {
+    configurarRepuestoItem({
+      origen_repuesto: repuestoItem.origen_repuesto,
+      componente: repuestoItem.componente,
+      costo_repuestos: repuestoItem.costo_repuestos,
+      proveedor_repuesto: repuestoItem.proveedor_repuesto,
+      precio_linea: num($("#it-precio").value),
+      cantidad: numCantidad($("#it-cant"))
+    }, function (res) {
+      repuestoItem = res;
+      actualizarBotonRepuesto(btnRepuesto, res);
+    });
+  });
 
   $("#form-item").addEventListener("submit", async function (e) {
     e.preventDefault();
@@ -1144,7 +1469,7 @@ function abrirFormItem(o, item, prefill) {
       }
       if (numCantidad($("#it-cant")) <= 0) throw new Error("La cantidad debe ser mayor a 0.");
       if (num($("#it-precio").value) < 0 || num($("#it-costo").value) < 0 ||
-          num($("#it-repuestos").value) < 0 || num($("#it-envio").value) < 0) {
+          repuestoItem.costo_repuestos < 0 || num($("#it-envio").value) < 0) {
         throw new Error("Los valores no pueden ser negativos.");
       }
       var totalActualItems = Number(o.total) + Number(o.descuento || 0);
@@ -1160,7 +1485,10 @@ function abrirFormItem(o, item, prefill) {
         precio_unitario: $("#it-precio").value,
         costo_unitario: $("#it-costo").value,
         envio: $("#it-envio").value,
-        costo_repuestos: $("#it-repuestos").value
+        costo_repuestos: repuestoItem.costo_repuestos,
+        origen_repuesto: repuestoItem.origen_repuesto,
+        donante_componente_id: repuestoItem.donante_componente_id,
+        proveedor_repuesto: repuestoItem.proveedor_repuesto
       };
       if (editando) {
         await actualizarItem(item.id, datos);

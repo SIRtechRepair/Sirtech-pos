@@ -109,7 +109,8 @@ async function pintarReportes() {
       movimientosEntre(r.desde, r.hasta),
       accesoriosVentasEntre(r.desde, r.hasta),
       equiposVentasEntre(r.desde, r.hasta),
-      cierresEntre(r.desde, r.hasta)
+      cierresEntre(r.desde, r.hasta),
+      repuestosGananciaPeriodo(r.desde, r.hasta)
     ]);
     var entregadas = res[0];
     var recibidas = res[1];
@@ -118,6 +119,10 @@ async function pintarReportes() {
     var accVentas = res[4];
     var eqVentas = res[5];
     var cierres = res[6];
+    var repuestos = res[7] || {
+      ventas_externas: 0, ventas_internas: 0, ventas_count: 0,
+      ganancia: 0, costo_pendiente: 0
+    };
 
     var repFacturado = sum(entregadas, "total");
     var diagFacturado = sum(cierres, "total_final");
@@ -133,8 +138,10 @@ async function pintarReportes() {
     var accMargen = sum(accVentas, "ganancia");
     var eqFacturado = sum(eqVentas, "total");
     var eqMargen = sum(eqVentas, "ganancia");
-    var facturado = repFacturado + diagFacturado + accFacturado + eqFacturado;
-    var margen = repMargenTotal + accMargen + eqMargen;
+    var repuestosFacturado = Number(repuestos.ventas_externas || 0);
+    var repuestosGanancia = Number(repuestos.ganancia || 0);
+    var facturado = repFacturado + diagFacturado + repuestosFacturado + accFacturado + eqFacturado;
+    var margen = repMargenTotal + repuestosGanancia + accMargen + eqMargen;
     var cobrado = sum(pagos, "monto");
     var devoluciones = pagos.reduce(function (s, p) {
       return s + (p.origen === "devolucion" ? Math.abs(Number(p.monto)) : 0);
@@ -158,7 +165,7 @@ async function pintarReportes() {
     }, []));
 
     var cartera = await saldoCarteraTotal();
-    var operaciones = entregadas.length + cierres.length + accVentas.length + eqVentas.length;
+    var operaciones = entregadas.length + cierres.length + Number(repuestos.ventas_count || 0) + accVentas.length + eqVentas.length;
     var ticket = operaciones ? facturado / operaciones : 0;
 
     zona.innerHTML =
@@ -185,6 +192,9 @@ async function pintarReportes() {
             filaDato("Facturado equipos", cop(eqFacturado)) +
             filaDato("Ganancia equipos", cop(eqMargen)) +
             '<div class="sep"></div>' +
+            filaDato("Ventas directas repuestos", cop(repuestosFacturado)) +
+            filaDato("Ganancia repuestos (aparte)", cop(repuestosGanancia)) +
+            '<div class="sep"></div>' +
             filaDato("Facturado total", cop(facturado)) +
             filaDato("= Ganancia total", cop(margen)) +
             filaDato("Ticket promedio", cop(ticket)) +
@@ -201,6 +211,8 @@ async function pintarReportes() {
               }).join("") + "</div>"
             : vacio("Sin cobros en " + donde + ".", "ti-receipt")) +
           '<div class="sep"></div>' +
+          filaDato("Ventas internas repuestos", cop(repuestos.ventas_internas)) +
+          filaDato("Por recuperar repuestos", cop(repuestos.costo_pendiente)) +
           filaDato("Devoluciones", cop(devoluciones)) +
           '<div class="res-linea"><span>Cartera total</span><b class="' + (cartera > 0 ? "rojo" : "verde") + '">' + cop(cartera) + "</b></div>" +
         "</section>" +
@@ -236,8 +248,10 @@ async function pintarReportes() {
         " · Órdenes recibidas: " + recibidas.length +
         " · Reparaciones entregadas: " + entregadas.length +
         " · Cerradas sin reparación: " + cierres.length +
+        " · Ventas repuestos: " + Number(repuestos.ventas_count || 0) +
         " · Ventas accesorios: " + accVentas.length +
-        " · Ventas equipos: " + eqVentas.length + "</p>";
+        " · Ventas equipos: " + eqVentas.length + "</p>" +
+        '<p class="mini-nota">Las ventas internas de repuestos a reparaciones no se suman al facturado: ya están dentro del valor de la reparación.</p>';
   } catch (e) {
     zona.innerHTML = vacio(errorDe(e), "ti-alert-triangle");
   }

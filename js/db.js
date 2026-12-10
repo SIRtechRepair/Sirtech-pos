@@ -238,6 +238,24 @@ async function obtenerOrden(id) {
     db(sb.from("orden_devoluciones").select("*").eq("orden_id", id).order("fecha"))
       .catch(function () { return []; })
   ]);
+
+  const componentesIds = (items || []).map(function (i) { return i.donante_componente_id; })
+    .filter(Boolean);
+  if (componentesIds.length) {
+    try {
+      const componentes = await db(sb.from("repuesto_donante_componentes")
+        .select("id,nombre,donante_id,repuesto_donantes(numero,marca,modelo)")
+        .in("id", componentesIds));
+      const mapa = {};
+      (componentes || []).forEach(function (c) { mapa[c.id] = c; });
+      (items || []).forEach(function (i) {
+        i.repuesto_donante_componentes = mapa[i.donante_componente_id] || null;
+      });
+    } catch (e) {
+      // Si sql/32 todavía no se ejecutó, el detalle sigue funcionando.
+    }
+  }
+
   return {
     orden: orden, items: items, pagos: pagos, historial: historial,
     garantias: garantias, cierre: cierre, devoluciones: devoluciones
@@ -330,10 +348,12 @@ async function crearOrden(cab, items, pago) {
         costo_unitario: num(i.costo_unitario),
         precio_unitario: num(i.precio_unitario),
         envio: num(i.envio),
-        costo_repuestos: num(i.costo_repuestos)
+        costo_repuestos: num(i.costo_repuestos),
+        origen_repuesto: i.origen_repuesto || "ninguno",
+        donante_componente_id: i.donante_componente_id ? Number(i.donante_componente_id) : null,
+        proveedor_repuesto: (i.proveedor_repuesto || "").trim() || null
       };
     });
-  if (filas.length) await db(sb.from("orden_items").insert(filas));
 
   const pagos = Array.isArray(pago) ? pago : (pago ? [pago] : []);
   const filasPago = [];
@@ -351,7 +371,16 @@ async function crearOrden(cab, items, pago) {
       });
     });
   }
-  if (filasPago.length) await db(sb.from("pagos").insert(filasPago));
+
+  try {
+    if (filas.length) await db(sb.from("orden_items").insert(filas));
+    if (filasPago.length) await db(sb.from("pagos").insert(filasPago));
+  } catch (e) {
+    // Si una pieza del inventario no está disponible o falla un pago,
+    // se borra la orden para no dejar una orden a medias.
+    try { await db(sb.from("ordenes").delete().eq("id", orden.id)); } catch (e2) { /* sin permisos o red */ }
+    throw e;
+  }
 
   return orden;
 }
@@ -415,7 +444,10 @@ async function agregarItem(ordenId, item) {
     costo_unitario: num(item.costo_unitario),
     precio_unitario: num(item.precio_unitario),
     envio: num(item.envio),
-    costo_repuestos: num(item.costo_repuestos)
+    costo_repuestos: num(item.costo_repuestos),
+    origen_repuesto: item.origen_repuesto || "ninguno",
+    donante_componente_id: item.donante_componente_id ? Number(item.donante_componente_id) : null,
+    proveedor_repuesto: (item.proveedor_repuesto || "").trim() || null
   }).select().single());
 }
 
@@ -427,7 +459,10 @@ async function actualizarItem(id, item) {
     costo_unitario: num(item.costo_unitario),
     precio_unitario: num(item.precio_unitario),
     envio: num(item.envio),
-    costo_repuestos: num(item.costo_repuestos)
+    costo_repuestos: num(item.costo_repuestos),
+    origen_repuesto: item.origen_repuesto || "ninguno",
+    donante_componente_id: item.donante_componente_id ? Number(item.donante_componente_id) : null,
+    proveedor_repuesto: (item.proveedor_repuesto || "").trim() || null
   }).eq("id", id).select().single());
 }
 
@@ -494,6 +529,131 @@ async function eliminarMovimiento(id) {
   return db(sb.from("movimientos_dinero").delete().eq("id", id));
 }
 
+/* ---------------- EQUIPOS PARA REPUESTOS ---------------- */
+async function listarDonantesRepuestos() {
+  return dbAll(function () {
+    return sb.from("v_repuesto_donantes").select("*").order("fecha_compra", { ascending: false });
+  });
+}
+
+async function obtenerDonanteRepuesto(id) {
+  const [donante, componentes] = await Promise.all([
+    db(sb.from("v_repuesto_donantes").select("*").eq("id", id).single()),
+    db(sb.from("repuesto_donante_componentes").select("*")
+      .eq("donante_id", id).order("orden").order("nombre"))
+  ]);
+  return { donante: donante, componentes: componentes };
+}
+
+async function catalogoComponentesRepuesto(tipo) {
+  return db(sb.from("repuesto_componentes").select("*")
+    .eq("activo", true).eq("tipo_equipo", tipo || "celular")
+    .order("orden").order("nombre"));
+}
+
+async function componentesDisponiblesRepuesto(texto, excluir) {
+  let q = sb.from("v_repuesto_componentes_disponibles").select("*")
+    .order("marca").order("modelo").order("componente").limit(200);
+  const t = (texto || "").trim().replace(/[,()]/g, " ");
+  if (t) {
+    q = q.or("marca.ilike.%" + t + "%,modelo.ilike.%" + t + "%,componente.ilike.%" + t + "%");
+  }
+  const filas = await db(q);
+  const ids = (excluir || []).map(Number);
+  return (filas || []).filter(function (f) { return ids.indexOf(Number(f.componente_id)) < 0; });
+}
+
+async function crearDonanteRepuesto(datos, componentes) {
+  return db(sb.rpc("crear_donante_repuesto", {
+    p_donante: datos,
+    p_componentes: componentes || []
+  }));
+}
+
+async function actualizarDonanteRepuesto(id, datos) {
+  return db(sb.rpc("actualizar_donante_repuesto", {
+    p_id: Number(id),
+    p_donante: datos
+  }));
+}
+
+async function actualizarComponenteRepuesto(id, datos) {
+  return db(sb.rpc("actualizar_componente_repuesto", {
+    p_componente_id: Number(id),
+    p_estado: datos.estado,
+    p_precio_estimado: num(datos.precio_estimado),
+    p_nota: datos.nota || null
+  }));
+}
+
+async function agregarComponenteRepuesto(donanteId, datos) {
+  return db(sb.rpc("agregar_componente_repuesto", {
+    p_donante_id: Number(donanteId),
+    p_nombre: (datos.nombre || "").trim(),
+    p_categoria: (datos.categoria || "").trim() || null,
+    p_precio_estimado: num(datos.precio_estimado),
+    p_estado: datos.estado || "disponible"
+  }));
+}
+
+async function marcarEquipoCompletoRepuesto(donanteId) {
+  return db(sb.rpc("marcar_equipo_completo", { p_donante_id: Number(donanteId) }));
+}
+
+async function venderRepuesto(componenteId, datos) {
+  return db(sb.rpc("vender_repuesto", {
+    p_componente_id: Number(componenteId),
+    p_precio: num(datos.precio),
+    p_metodo: datos.metodo || "efectivo",
+    p_fecha: fechaPago(datos.fecha),
+    p_cliente_id: datos.cliente_id ? Number(datos.cliente_id) : null,
+    p_cliente_nombre: (datos.cliente_nombre || "").trim() || null,
+    p_nota: (datos.nota || "").trim() || null
+  }));
+}
+
+async function eliminarVentaRepuesto(id) {
+  return db(sb.rpc("eliminar_venta_repuesto", { p_venta_id: Number(id) }));
+}
+
+async function eliminarDonanteRepuesto(id) {
+  return db(sb.rpc("eliminar_donante_repuesto", { p_id: Number(id) }));
+}
+
+async function devolverPiezaOrdenItem(itemId) {
+  return db(sb.rpc("devolver_pieza_orden_item", { p_item_id: Number(itemId) }));
+}
+
+async function movimientosRepuestos(desde, hasta) {
+  return dbAll(function () {
+    var q = sb.from("v_repuesto_movimientos").select("*").order("fecha", { ascending: false });
+    return _rangoFechas(q, "fecha", desde, hasta);
+  });
+}
+
+async function movimientosDonanteRepuesto(donanteId) {
+  return db(sb.from("v_repuesto_movimientos").select("*")
+    .eq("donante_id", Number(donanteId)).order("fecha", { ascending: false }));
+}
+
+async function repuestosGananciaPeriodo(desde, hasta) {
+  try {
+    const filas = await db(sb.rpc("repuestos_ganancia_periodo", {
+      p_desde: inicioDiaISO(desde),
+      p_hasta: finDiaISO(hasta)
+    }));
+    return (filas && filas[0]) || {
+      ventas_externas: 0, ventas_internas: 0, ventas_count: 0,
+      ganancia: 0, costo_pendiente: 0
+    };
+  } catch (e) {
+    return {
+      ventas_externas: 0, ventas_internas: 0, ventas_count: 0,
+      ganancia: 0, costo_pendiente: 0
+    };
+  }
+}
+
 /* ---------------- CONSULTAS DE REPORTES ---------------- */
 function _rangoFechas(q, campo, desde, hasta) {
   if (desde) q = q.gte(campo, inicioDiaISO(desde));
@@ -555,6 +715,10 @@ async function pagosEntre(desde, hasta) {
     dbAll(function () {
       var q = sb.from("orden_devoluciones").select("id,orden_id,monto,metodo,fecha").order("id");
       return _rangoFechas(q, "fecha", desde, hasta);
+    }).catch(function () { return []; }),
+    dbAll(function () {
+      var q = sb.from("repuesto_pagos").select("id,venta_id,monto,metodo,fecha").order("id");
+      return _rangoFechas(q, "fecha", desde, hasta);
     }).catch(function () { return []; })
   ]);
   function conOrigen(lista, origen) {
@@ -573,6 +737,7 @@ async function pagosEntre(desde, hasta) {
   return conOrigen(res[0], "reparacion")
     .concat(conOrigen(res[1], "accesorio"))
     .concat(conOrigen(res[2], "equipo"))
+    .concat(conOrigen(res[4], "repuesto"))
     .concat(devoluciones)
     .sort(function (a, b) { return new Date(a.fecha) - new Date(b.fecha); });
 }

@@ -246,12 +246,13 @@ function eqBadgePago(v) {
 async function vistaEquipos() {
   $("#vista").innerHTML =
     '<div class="pagina-head">' +
-      '<div><h2>Equipos</h2><p class="sub">Inventario, ventas y créditos</p></div>' +
+      '<div><h2>Equipos</h2><p class="sub">Inventario, ventas, créditos y repuestos</p></div>' +
       '<div class="reportes-filtros">' +
         '<div class="seg" id="eq-modo">' +
           '<button data-eq="ventas"><i class="ti ti-receipt"></i> Ventas</button>' +
           '<button data-eq="creditos"><i class="ti ti-credit-card"></i> Créditos</button>' +
           '<button data-eq="inventario"><i class="ti ti-device-mobile"></i> Inventario</button>' +
+          '<button data-eq="repuestos"><i class="ti ti-tools"></i> Repuestos</button>' +
         "</div>" +
         '<select id="eq-origen"><option value="">Todos</option><option value="SNEIDER">Sneider</option><option value="SOCIEDAD">Sociedad</option></select>' +
       "</div>" +
@@ -317,6 +318,15 @@ async function resumenVentasEq() {
 async function pintarEquipos() {
   var zona = $("#zona-eq");
   if (!zona) return;
+
+  if (modoEq === "repuestos") {
+    if ($("#eq-filtros")) $("#eq-filtros").classList.add("oculto");
+    if ($("#eq-origen")) $("#eq-origen").classList.add("oculto");
+    await pintarRepuestos();
+    return;
+  }
+
+  if ($("#eq-origen")) $("#eq-origen").classList.remove("oculto");
   zona.innerHTML = cargando();
   try {
     if ($("#eq-filtros")) $("#eq-filtros").classList.toggle("oculto", modoEq === "inventario");
