@@ -5,6 +5,90 @@
 let modoOrdenes = "tablero";
 let filtroOrdenes = { texto: "", estados: [], desde: "", hasta: "", mes: "" };
 
+var TECNICOS = ["Sneider", "Felipe", "Dimaria", "Ivan", "Eliu", "Armando"];
+
+function opcionesTecnico(actual) {
+  var val = String(actual == null ? "" : actual).trim();
+  var html = '<option value="">Sin asignar</option>';
+  TECNICOS.forEach(function (t) {
+    html += '<option value="' + esc(t) + '"' + (t === val ? " selected" : "") + ">" + esc(t) + "</option>";
+  });
+  if (val && TECNICOS.indexOf(val) === -1) {
+    html += '<option value="' + esc(val) + '" selected>' + esc(val) + "</option>";
+  }
+  return html;
+}
+
+function tecnicoPaga(tecnico) {
+  var t = String(tecnico == null ? "" : tecnico).trim();
+  return !!t && t.toLowerCase() !== "sneider";
+}
+
+function htmlFilaGastoOrden(g) {
+  g = g || {};
+  var tipo = g.tipo === "envio" ? "envio" : "otro";
+  return '<div class="gasto-orden-row" data-gasto>' +
+    '<select class="gasto-tipo">' +
+      '<option value="otro"' + (tipo === "otro" ? " selected" : "") + '>Otro gasto</option>' +
+      '<option value="envio"' + (tipo === "envio" ? " selected" : "") + '>Envío</option>' +
+    "</select>" +
+    '<input class="gasto-desc" placeholder="Descripción (envío, ...)" value="' + esc(g.descripcion || "") + '">' +
+    '<input class="gasto-valor" type="number" inputmode="numeric" min="0" placeholder="Monto" value="' + (g.monto != null ? Number(g.monto) : "") + '">' +
+    '<button type="button" class="x" data-quitar-gasto title="Quitar gasto"><i class="ti ti-trash"></i></button>' +
+  "</div>";
+}
+
+function conectarGastosOrden(cont, lista) {
+  if (!cont) return;
+
+  function agregar(g) {
+    cont.insertAdjacentHTML("beforeend", htmlFilaGastoOrden(g));
+  }
+
+  (lista && lista.length ? lista : [{}]).forEach(agregar);
+
+  cont.addEventListener("click", function (e) {
+    var q = e.target.closest("[data-quitar-gasto]");
+    if (!q) return;
+    q.closest(".gasto-orden-row").remove();
+    if (!$$(".gasto-orden-row", cont).length) agregar({});
+  });
+
+  cont.addEventListener("change", function (e) {
+    if (!e.target.classList.contains("gasto-tipo")) return;
+    var row = e.target.closest(".gasto-orden-row");
+    var desc = row ? $(".gasto-desc", row) : null;
+    if (desc && !desc.value.trim()) {
+      desc.placeholder = e.target.value === "envio" ? "Ej. Envío a otra ciudad" : "Ej. Pago a técnico, otro gasto";
+    }
+  });
+}
+
+function leerGastosOrden(cont) {
+  if (!cont) return [];
+  return $$(".gasto-orden-row", cont).map(function (row) {
+    return {
+      tipo: $(".gasto-tipo", row).value === "envio" ? "envio" : "otro",
+      descripcion: $(".gasto-desc", row).value.trim(),
+      monto: num($(".gasto-valor", row).value)
+    };
+  }).filter(function (g) { return g.descripcion || g.monto > 0; });
+}
+
+function totalGastosOrden(gastos, tipo) {
+  return (gastos || []).reduce(function (s, g) {
+    if (tipo && g.tipo !== tipo) return s;
+    return s + Number(g.monto || 0);
+  }, 0);
+}
+
+function actualizarPagoTecnico(sel, wrap, input) {
+  var t = $(sel) ? $(sel).value : "";
+  var mostrar = tecnicoPaga(t);
+  if ($(wrap)) $(wrap).classList.toggle("oculto", !mostrar);
+  if ($(input) && !mostrar) $(input).value = 0;
+}
+
 /* Límites del mes calendario: del día 1 al último día real del mes. */
 function limitesMes(v) {
   var p = String(v || "").split("-");
@@ -436,6 +520,18 @@ async function vistaNueva() {
         "</div>" +
       "</section>" +
 
+      '<section class="box">' +
+        '<div class="box-head"><h3><i class="ti ti-receipt"></i> Gastos</h3>' +
+          '<button type="button" class="btn-ghost btn-sm" id="btn-add-gasto"><i class="ti ti-plus"></i> Agregar gasto</button></div>' +
+        '<p class="mini-nota">Envíos, pagos a técnicos y otros gastos de la orden. No se suman al total que paga el cliente.</p>' +
+        '<div id="gastos-orden" class="gastos-lista"></div>' +
+        '<div class="gasto-tecnico-linea oculto" id="gasto-tecnico-linea">' +
+          '<span><i class="ti ti-user"></i> Pago técnico <small id="gasto-tecnico-nombre"></small></span>' +
+          '<b id="gasto-tecnico-monto">$0</b>' +
+        "</div>" +
+        '<div class="gastos-total mini">Total gastos (incluye envíos): <b id="t-gastos-orden">$0</b></div>' +
+      "</section>" +
+
       '<div class="grid-2">' +
         '<section class="box">' +
           "<h3><i class=\"ti ti-cash\"></i> Cobro</h3>" +
@@ -461,8 +557,9 @@ async function vistaNueva() {
           "<h3><i class=\"ti ti-calendar\"></i> Taller</h3>" +
           '<div class="grid-2-in">' +
             '<div><label class="lb">Fecha prometida</label><input id="o-prometida" type="date"></div>' +
-            '<div><label class="lb">Técnico</label><input id="o-tecnico" placeholder="Opcional"></div>' +
+            '<div><label class="lb">Técnico</label><select id="o-tecnico">' + opcionesTecnico("") + '</select></div>' +
           "</div>" +
+          '<div id="o-pago-tecnico-wrap" class="oculto"><label class="lb">Pago al técnico</label><input id="o-pago-tecnico" type="number" inputmode="numeric" min="0" value="0"></div>' +
           '<label class="lb">Prioridad</label>' +
           '<select id="o-prioridad"><option value="normal">Normal</option><option value="urgente">Urgente</option></select>' +
           '<label class="lb">Notas internas</label>' +
@@ -480,6 +577,18 @@ async function vistaNueva() {
   montarBuscadorCliente($("#o-nombre"), $("#o-cliente-id"), $("#o-telefono"));
   conectarClaveEquipo("o");
   agregarFilaItem();
+  conectarGastosOrden($("#gastos-orden"), []);
+  $("#btn-add-gasto").addEventListener("click", function () {
+    $("#gastos-orden").insertAdjacentHTML("beforeend", htmlFilaGastoOrden({}));
+    recalcularForm();
+  });
+  $("#gastos-orden").addEventListener("input", recalcularForm);
+  $("#gastos-orden").addEventListener("change", recalcularForm);
+  $("#o-tecnico").addEventListener("change", function () {
+    actualizarPagoTecnico("#o-tecnico", "#o-pago-tecnico-wrap", "#o-pago-tecnico");
+    recalcularForm();
+  });
+  $("#o-pago-tecnico").addEventListener("input", recalcularForm);
   $$("#o-descuento, #o-abono, #o-mix-efectivo, #o-mix-transferencia, #o-mix-tarjeta").forEach(function (el) { el.addEventListener("input", recalcularForm); });
   $("#o-metodo").addEventListener("change", function () {
     var mixto = this.value === "mixto";
@@ -762,8 +871,6 @@ function agregarFilaItem(datos) {
     '<input class="it-cant" type="number" min="0.5" step="0.5" value="' + (d.cantidad || 1) + '" title="Cantidad">' +
     '<input class="it-precio" type="number" inputmode="numeric" placeholder="Cobrado" value="' + (d.precio_unitario || "") + '" title="Cobrado">' +
     '<button type="button" class="it-repuesto-btn" data-origen="ninguno" data-componente-id="" data-costo="0" data-proveedor="" title="Repuesto">Sin repuesto</button>' +
-    '<input class="it-costo" type="number" inputmode="numeric" placeholder="Gastos total" value="' + (d.costo_unitario || "") + '" title="Gastos totales del trabajo (no se multiplican por la cantidad)">' +
-    '<input class="it-envio" type="number" inputmode="numeric" placeholder="Envío" value="' + (d.envio || "") + '" title="Envío">' +
     '<span class="it-sub mono">$0</span>' +
     '<button type="button" class="x" data-quitar title="Quitar"><i class="ti ti-x"></i></button>';
   $("#items").appendChild(div);
@@ -800,8 +907,6 @@ function leerItems() {
       descripcion: $(".it-serv", f).value.trim(),
       cantidad: numCantidad($(".it-cant", f)) || 1,
       precio_unitario: num($(".it-precio", f).value),
-      costo_unitario: num($(".it-costo", f).value),
-      envio: num($(".it-envio", f).value),
       costo_repuestos: btn ? Number(btn.dataset.costo || 0) : 0,
       origen_repuesto: btn ? (btn.dataset.origen || "ninguno") : "ninguno",
       donante_componente_id: btn && btn.dataset.componenteId ? Number(btn.dataset.componenteId) : null,
@@ -860,9 +965,13 @@ function recalcularForm() {
   if (!$("#items")) return;
   var items = leerItems();
   var total = items.reduce(function (s, i) { return s + i.precio_unitario * i.cantidad; }, 0);
-  var envio = items.reduce(function (s, i) { return s + i.envio; }, 0);
   var repuestos = items.reduce(function (s, i) { return s + i.costo_repuestos; }, 0);
-  var costoSer = items.reduce(function (s, i) { return s + i.costo_unitario; }, 0);
+  var gastos = leerGastosOrden($("#gastos-orden"));
+  var otrosGastos = totalGastosOrden(gastos, "otro");
+  var envio = totalGastosOrden(gastos, "envio");
+  var tecnico = $("#o-tecnico") ? $("#o-tecnico").value : "";
+  var pagoTecnico = tecnicoPaga(tecnico) && $("#o-pago-tecnico") ? num($("#o-pago-tecnico").value) : 0;
+  var gastosTotal = otrosGastos + pagoTecnico;
   var desc = num($("#o-descuento") ? $("#o-descuento").value : 0);
   var abono = abonoInicial();
 
@@ -873,12 +982,12 @@ function recalcularForm() {
   });
 
   var manoObra = total - desc - repuestos;
-  var ganancia = manoObra - costoSer - envio;
+  var ganancia = manoObra - gastosTotal - envio;
   var debe = total - desc - abono;
 
   $("#t-total").textContent = cop(total - desc);
   $("#t-repuestos").textContent = cop(repuestos);
-  $("#t-gastos").textContent = cop(costoSer);
+  $("#t-gastos").textContent = cop(gastosTotal);
   $("#t-envio").textContent = cop(envio);
   $("#t-descuento").textContent = cop(desc);
   if ($("#t-mano-obra")) $("#t-mano-obra").textContent = cop(manoObra);
@@ -887,6 +996,15 @@ function recalcularForm() {
   $("#t-abono").textContent = cop(abono);
   $("#t-debe").textContent = cop(debe);
   $("#t-debe").className = debe > 0.5 ? "rojo" : "verde";
+
+  if ($("#t-gastos-orden")) $("#t-gastos-orden").textContent = cop(gastosTotal + envio);
+  var lineaTecnico = $("#gasto-tecnico-linea");
+  if (lineaTecnico) {
+    lineaTecnico.classList.toggle("oculto", !tecnicoPaga(tecnico));
+    if ($("#gasto-tecnico-nombre")) $("#gasto-tecnico-nombre").textContent = tecnicoPaga(tecnico) ? " · " + tecnico : "";
+    if ($("#gasto-tecnico-monto")) $("#gasto-tecnico-monto").textContent = cop(pagoTecnico);
+  }
+
   if ($("#items-vacio")) $("#items-vacio").classList.toggle("oculto", items.length > 0);
 }
 
@@ -899,10 +1017,18 @@ async function guardarNuevaOrden(e) {
     if (!items.length) throw new Error("Agrega al menos un servicio.");
     items.forEach(function (i) {
       if (i.cantidad <= 0) throw new Error("La cantidad debe ser mayor a 0.");
-      if (i.precio_unitario < 0 || i.costo_unitario < 0 || i.costo_repuestos < 0 || i.envio < 0) {
+      if (i.precio_unitario < 0 || i.costo_repuestos < 0) {
         throw new Error("Los valores de la reparación no pueden ser negativos.");
       }
     });
+    var gastos = leerGastosOrden($("#gastos-orden"));
+    gastos.forEach(function (g) {
+      if (g.monto < 0) throw new Error("Los gastos no pueden ser negativos.");
+      if (g.monto > 0 && !g.descripcion) throw new Error("Escribe la descripción de cada gasto.");
+    });
+    var tecnico = $("#o-tecnico").value;
+    var pagoTecnico = tecnicoPaga(tecnico) ? num($("#o-pago-tecnico").value) : 0;
+    if (pagoTecnico < 0) throw new Error("El pago al técnico no puede ser negativo.");
     var descuentoOrden = num($("#o-descuento").value);
     if (descuentoOrden < 0) throw new Error("El descuento no puede ser negativo.");
     var totalOrden = items.reduce(function (s, i) { return s + i.precio_unitario * i.cantidad; }, 0) - descuentoOrden;
@@ -930,7 +1056,8 @@ async function guardarNuevaOrden(e) {
       modelo: $("#o-modelo").value,
       imei: $("#o-imei").value,
       falla: $("#o-falla").value,
-      tecnico: $("#o-tecnico").value,
+      tecnico: tecnico,
+      pago_tecnico: pagoTecnico,
       prioridad: $("#o-prioridad").value,
       descuento: $("#o-descuento").value,
       garantia_dias: $("#o-garantia").value,
@@ -955,7 +1082,7 @@ async function guardarNuevaOrden(e) {
       throw new Error("El abono inicial supera el total de la orden (" + cop(totalOrden) + ").");
     }
 
-    var orden = await crearOrden(cab, items, pagos.length ? pagos : null);
+    var orden = await crearOrden(cab, items, pagos.length ? pagos : null, gastos);
     _clientesCache = null;
     if (orden.clave_guardada === false) {
       toast("Orden #" + String(orden.numero).padStart(4, "0") +
@@ -1042,7 +1169,7 @@ async function vistaOrden(params) {
         '<section class="box">' +
           '<div class="box-head"><h3><i class="ti ti-tools"></i> Servicios de reparación</h3>' +
             (esFinal ? "" : '<button class="btn-ghost btn-sm" id="btn-add-item"><i class="ti ti-plus"></i> Agregar servicio</button>') + "</div>" +
-          (d.items.length ? '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Servicio</th><th class="der">Cant.</th><th class="der">Cobrado</th><th class="der">Repuesto</th><th class="der">Gastos</th><th class="der">Envío</th><th class="der">Subtotal</th><th></th></tr></thead><tbody>' +
+          (d.items.length ? '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Servicio</th><th class="der">Cant.</th><th class="der">Cobrado</th><th class="der">Repuesto</th><th class="der">Subtotal</th><th></th></tr></thead><tbody>' +
             d.items.map(function (i) {
               var rep = i.tipo === "repuesto";
               var comp = Array.isArray(i.repuesto_donante_componentes)
@@ -1065,14 +1192,42 @@ async function vistaOrden(params) {
                 '<td class="der mono">' + i.cantidad + "</td>" +
                 '<td class="der mono">' + cop(i.precio_unitario) + "</td>" +
                 '<td class="der mono">' + cop(rep ? i.costo_unitario : i.costo_repuestos) + origenTag + "</td>" +
-                '<td class="der mono">' + (rep ? "—" : cop(i.costo_unitario)) + "</td>" +
-                '<td class="der mono">' + (rep ? "—" : cop(i.envio)) + "</td>" +
                 '<td class="der mono">' + cop(Number(i.precio_unitario) * Number(i.cantidad)) + "</td>" +
                 '<td class="der"><span class="acciones-item">' + devolverBtn + (esFinal ? "" :
                   (rep ? "" : '<button class="x" data-editar-item="' + i.id + '" title="Editar"><i class="ti ti-pencil"></i></button>') +
                   '<button class="x" data-borrar-item="' + i.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>') + "</span></td></tr>";
             }).join("") + "</tbody></table></div>"
             : vacio("Sin servicios registrados.", "ti-list-details")) +
+        "</section>" +
+
+        '<section class="box">' +
+          '<div class="box-head"><h3><i class="ti ti-receipt"></i> Gastos</h3>' +
+            (!esFinal && !cerrada ? '<button class="btn-ghost btn-sm" id="btn-add-gasto-orden"><i class="ti ti-plus"></i> Agregar gasto</button>' : "") +
+          "</div>" +
+          ((d.gastos || []).length || Number(o.pago_tecnico || 0) > 0.5 || Number(o.costo_servicios || 0) > 0.5
+            ? '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Tipo</th><th>Descripción</th><th class="der">Monto</th><th></th></tr></thead><tbody>' +
+              (Number(o.pago_tecnico || 0) > 0.5
+                ? '<tr><td><span class="tag">Técnico</span></td><td>Pago a ' + esc(o.tecnico || "técnico") + '</td><td class="der mono">' + cop(o.pago_tecnico) + '</td><td></td></tr>'
+                : "") +
+              (Number(o.costo_servicios || 0) > 0.5
+                ? '<tr><td><span class="tag">Gasto</span></td><td>Gastos de servicios anteriores</td><td class="der mono">' + cop(o.costo_servicios) + '</td><td></td></tr>'
+                : "") +
+              (d.gastos || []).map(function (g) {
+                return "<tr><td>" + (g.tipo === "envio" ? '<span class="tag">Envío</span>' : '<span class="tag">Gasto</span>') + "</td>" +
+                  "<td>" + esc(g.descripcion) + "</td>" +
+                  '<td class="der mono">' + cop(g.monto) + "</td>" +
+                  '<td class="der">' + (!esFinal && !cerrada
+                    ? '<span class="acciones-item">' +
+                        '<button class="x" data-editar-gasto="' + g.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
+                        '<button class="x" data-borrar-gasto="' + g.id + '" title="Eliminar"><i class="ti ti-trash"></i></button>' +
+                      "</span>"
+                    : "") + "</td></tr>";
+              }).join("") +
+              "</tbody></table></div>"
+            : vacio("Sin gastos adicionales.", "ti-receipt")) +
+          '<div class="gastos-total mini">Total gastos (incluye envíos): <b>' +
+            cop(Number(o.pago_tecnico || 0) + Number(o.costo_servicios || 0) + (d.gastos || []).reduce(function (s, g) { return s + Number(g.monto || 0); }, 0)) +
+          "</b></div>" +
         "</section>" +
 
         '<section class="box">' +
@@ -1116,6 +1271,7 @@ async function vistaOrden(params) {
           '<div class="res-linea grande"><span>Total</span><b>' + cop(o.total) + "</b></div>" +
           '<div class="res-linea mini"><span>Repuesto</span><b>' + cop(o.costo_repuestos) + "</b></div>" +
           '<div class="res-linea mini"><span>Gastos</span><b>' + cop(Number(o.costo_servicios) + Number(o.gastos)) + "</b></div>" +
+          (Number(o.pago_tecnico || 0) > 0.5 ? '<div class="res-linea mini"><span>· Pago técnico</span><b>' + cop(o.pago_tecnico) + "</b></div>" : "") +
           '<div class="res-linea mini"><span>Envíos</span><b>' + cop(o.envio) + "</b></div>" +
           '<div class="res-linea mini"><span>Descuento</span><b>' + cop(o.descuento) + "</b></div>" +
           '<div class="res-linea mini"><span>Mano de obra</span><b class="verde">' + cop(manoObra) + "</b></div>" +
@@ -1224,6 +1380,27 @@ function conectarDetalle(o, d) {
 
   var btnAddPago = $("#btn-add-pago");
   if (btnAddPago) btnAddPago.addEventListener("click", function () { modalPago(o); });
+
+  var btnAddGasto = $("#btn-add-gasto-orden");
+  if (btnAddGasto) btnAddGasto.addEventListener("click", function () { modalGastoOrden(o, null); });
+
+  $$("[data-editar-gasto]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var gasto = (d.gastos || []).find(function (g) { return String(g.id) === String(b.dataset.editarGasto); });
+      if (gasto) modalGastoOrden(o, gasto);
+    });
+  });
+
+  $$("[data-borrar-gasto]").forEach(function (b) {
+    b.addEventListener("click", async function () {
+      if (!confirm("¿Eliminar este gasto?")) return;
+      try {
+        await eliminarGastoOrden(b.dataset.borrarGasto);
+        toast("Gasto eliminado");
+        recargar();
+      } catch (e) { toast(errorDe(e), "error"); }
+    });
+  });
 
   var btnEditar = $("#btn-editar");
   if (btnEditar) btnEditar.addEventListener("click", function () { modalEditar(o, cerrada); });
@@ -1436,8 +1613,6 @@ function abrirFormItem(o, item, prefill) {
         '<div><label class="lb">Cantidad</label><input id="it-cant" type="number" min="0.5" step="0.5" value="' + (editando ? item.cantidad : 1) + '"></div>' +
         '<div><label class="lb">Cobrado</label><input id="it-precio" type="number" inputmode="numeric" value="' + (editando ? item.precio_unitario : 0) + '"></div>' +
         '<div><label class="lb">Repuesto</label><button type="button" class="it-repuesto-btn" id="it-repuesto-btn" data-origen="ninguno" data-componente-id="" data-costo="0" data-proveedor="">Sin repuesto</button></div>' +
-        '<div><label class="lb">Gastos totales</label><input id="it-costo" type="number" inputmode="numeric" value="' + (editando ? item.costo_unitario : 0) + '" title="No se multiplica por la cantidad"></div>' +
-        '<div><label class="lb">Envío</label><input id="it-envio" type="number" inputmode="numeric" value="' + (editando ? (item.envio || 0) : 0) + '"></div>' +
       "</div>" +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
         '<button class="btn"><i class="ti ti-' + (editando ? "device-floppy" : "plus") + '"></i> ' + (editando ? "Guardar" : "Agregar") + "</button></div>" +
@@ -1469,8 +1644,7 @@ function abrirFormItem(o, item, prefill) {
         throw new Error("Selecciona un servicio del listado.");
       }
       if (numCantidad($("#it-cant")) <= 0) throw new Error("La cantidad debe ser mayor a 0.");
-      if (num($("#it-precio").value) < 0 || num($("#it-costo").value) < 0 ||
-          repuestoItem.costo_repuestos < 0 || num($("#it-envio").value) < 0) {
+      if (num($("#it-precio").value) < 0 || repuestoItem.costo_repuestos < 0) {
         throw new Error("Los valores no pueden ser negativos.");
       }
       var totalActualItems = Number(o.total) + Number(o.descuento || 0);
@@ -1484,8 +1658,8 @@ function abrirFormItem(o, item, prefill) {
         descripcion: s ? s.nombre : item.descripcion,
         cantidad: $("#it-cant").value,
         precio_unitario: $("#it-precio").value,
-        costo_unitario: $("#it-costo").value,
-        envio: $("#it-envio").value,
+        costo_unitario: 0,
+        envio: 0,
         costo_repuestos: repuestoItem.costo_repuestos,
         origen_repuesto: repuestoItem.origen_repuesto,
         donante_componente_id: repuestoItem.donante_componente_id,
@@ -1580,6 +1754,45 @@ function modalPago(o, sugerido) {
   setTimeout(function () { $("#pg-monto").focus(); }, 50);
 }
 
+function modalGastoOrden(o, gasto) {
+  var editando = !!gasto;
+  var tipo = editando ? (gasto.tipo || "otro") : "otro";
+  abrirModal(
+    "<h3>" + (editando ? "Editar gasto" : "Agregar gasto") + "</h3>" +
+    '<form id="form-gasto-orden" class="form-modal">' +
+      '<label class="lb">Tipo</label>' +
+      '<select id="go-tipo">' +
+        '<option value="otro"' + (tipo === "otro" ? " selected" : "") + '>Otro gasto</option>' +
+        '<option value="envio"' + (tipo === "envio" ? " selected" : "") + '>Envío</option>' +
+      "</select>" +
+      '<label class="lb">Descripción</label>' +
+      '<input id="go-desc" placeholder="Ej. Envío a otra ciudad, pago a técnico, otro gasto" value="' + esc(editando ? (gasto.descripcion || "") : "") + '" required>' +
+      '<label class="lb">Monto</label>' +
+      '<input id="go-monto" type="number" inputmode="numeric" min="0" value="' + (editando ? Number(gasto.monto || 0) : 0) + '" required>' +
+      '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+        '<button type="submit" class="btn"><i class="ti ti-device-floppy"></i> Guardar</button></div>' +
+    "</form>"
+  );
+  setTimeout(function () { $("#go-desc").focus(); }, 50);
+  $("#form-gasto-orden").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    try {
+      var datos = {
+        tipo: $("#go-tipo").value === "envio" ? "envio" : "otro",
+        descripcion: $("#go-desc").value.trim(),
+        monto: num($("#go-monto").value)
+      };
+      if (!datos.descripcion) throw new Error("Escribe la descripción del gasto.");
+      if (datos.monto < 0) throw new Error("El monto no puede ser negativo.");
+      if (editando) await actualizarGastoOrden(gasto.id, datos);
+      else await agregarGastoOrden(o.id, datos);
+      cerrarModal();
+      toast(editando ? "Gasto actualizado" : "Gasto agregado");
+      recargar();
+    } catch (err) { toast(errorDe(err), "error"); }
+  });
+}
+
 function modalEditar(o, cerrada) {
   abrirModal(
     "<h3>Editar orden #" + String(o.numero).padStart(4, "0") + "</h3>" +
@@ -1589,15 +1802,14 @@ function modalEditar(o, cerrada) {
         '<div><label class="lb">Marca</label><input id="ed-marca" value="' + esc(o.marca || "") + '"></div>' +
         '<div><label class="lb">Modelo</label><input id="ed-modelo" value="' + esc(o.modelo || "") + '"></div>' +
         '<div><label class="lb">IMEI / serial</label><input id="ed-imei" value="' + esc(o.imei || "") + '"></div>' +
-        '<div><label class="lb">Técnico</label><input id="ed-tecnico" value="' + esc(o.tecnico || "") + '"></div>' +
-        '<div><label class="lb">Envío adicional</label><input id="ed-envio" type="number" value="' + Number(o.envio_extra || 0) + '"></div>' +
-        (cerrada
-          ? '<p class="mini">El total final se fijó al cerrar la orden. No se puede cambiar el descuento.</p>'
-          : '<div><label class="lb">Descuento</label><input id="ed-descuento" type="number" value="' + Number(o.descuento) + '"></div>') +
+        (!cerrada ? '<div><label class="lb">Descuento</label><input id="ed-descuento" type="number" value="' + Number(o.descuento) + '"></div>' : "") +
+        '<div><label class="lb">Técnico</label><select id="ed-tecnico">' + opcionesTecnico(o.tecnico || "") + '</select></div>' +
         '<div><label class="lb">Garantía (días)</label><input id="ed-garantia" type="number" value="' + Number(o.garantia_dias) + '"></div>' +
         '<div><label class="lb">Fecha prometida</label><input id="ed-prometida" type="date" value="' + inputDate(o.fecha_prometida) + '"></div>' +
         '<div><label class="lb">Prioridad</label><select id="ed-prioridad"><option value="normal"' + (o.prioridad === "normal" ? " selected" : "") + ">Normal</option><option value=\"urgente\"" + (o.prioridad === "urgente" ? " selected" : "") + ">Urgente</option></select></div>" +
       "</div>" +
+      (cerrada ? '<p class="mini">El total final se fijó al cerrar la orden. No se puede cambiar el descuento.</p>' : "") +
+      '<div id="ed-pago-tecnico-wrap" class="' + (tecnicoPaga(o.tecnico) ? "" : "oculto") + '"><label class="lb">Pago al técnico</label><input id="ed-pago-tecnico" type="number" inputmode="numeric" min="0" value="' + Number(o.pago_tecnico || 0) + '"></div>' +
       claveEquipoHtml("ed", o.clave_tipo, o.clave_valor) +
       '<label class="lb">Falla reportada</label><textarea id="ed-falla" rows="2">' + esc(o.falla || "") + "</textarea>" +
       '<label class="lb">Diagnóstico</label><textarea id="ed-diagnostico" rows="2">' + esc(o.diagnostico || "") + "</textarea>" +
@@ -1607,6 +1819,9 @@ function modalEditar(o, cerrada) {
     "</form>", "ancho"
   );
   conectarClaveEquipo("ed");
+  $("#ed-tecnico").addEventListener("change", function () {
+    actualizarPagoTecnico("#ed-tecnico", "#ed-pago-tecnico-wrap", "#ed-pago-tecnico");
+  });
   $("#form-editar").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
@@ -1622,13 +1837,16 @@ function modalEditar(o, cerrada) {
       if (clave.tipo && !clave.valor) {
         throw new Error("Marca el patrón o escribe la contraseña del equipo.");
       }
+      var tecnico = $("#ed-tecnico").value;
+      var pagoTecnico = tecnicoPaga(tecnico) ? num($("#ed-pago-tecnico").value) : 0;
+      if (pagoTecnico < 0) throw new Error("El pago al técnico no puede ser negativo.");
       var campos = {
         equipo: $("#ed-equipo").value,
         marca: $("#ed-marca").value,
         modelo: $("#ed-modelo").value,
         imei: $("#ed-imei").value,
-        tecnico: $("#ed-tecnico").value,
-        envio_extra: $("#ed-envio").value,
+        tecnico: tecnico,
+        pago_tecnico: pagoTecnico,
         garantia_dias: $("#ed-garantia").value,
         fecha_prometida: $("#ed-prometida").value || null,
         prioridad: $("#ed-prioridad").value,

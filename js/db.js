@@ -183,7 +183,7 @@ async function actualizarCliente(id, datos) {
 /* ---------------- ÓRDENES ---------------- */
 const CAMPOS_ORDEN =
   "id,numero,cliente_id,equipo,marca,modelo,imei,color,falla,diagnostico,tecnico,estado," +
-  "prioridad,envio,envio_extra,gastos,descuento,total,costo_servicios,costo_repuestos," +
+  "prioridad,envio,envio_extra,gastos,pago_tecnico,descuento,total,costo_servicios,costo_repuestos," +
   "ganancia,pagado,saldo,garantia_dias," +
   "garantia_hasta,fecha_recibido,fecha_prometida,fecha_entregado,notas,historico,creado_en," +
   "clientes(nombre,telefono)";
@@ -228,7 +228,7 @@ async function obtenerOrden(id) {
     }
   } catch (e) { /* columnas pendientes de crear */ }
 
-  const [items, pagos, historial, garantias, cierre, devoluciones] = await Promise.all([
+  const [items, pagos, historial, garantias, cierre, devoluciones, gastos] = await Promise.all([
     db(sb.from("orden_items").select("*").eq("orden_id", id).order("id")),
     db(sb.from("pagos").select("*").eq("orden_id", id).order("fecha")),
     db(sb.from("historial_estados").select("*").eq("orden_id", id).order("creado_en")),
@@ -236,6 +236,8 @@ async function obtenerOrden(id) {
     db(sb.from("orden_cierres").select("*").eq("orden_id", id).maybeSingle())
       .catch(function () { return null; }),
     db(sb.from("orden_devoluciones").select("*").eq("orden_id", id).order("fecha"))
+      .catch(function () { return []; }),
+    db(sb.from("orden_gastos").select("*").eq("orden_id", id).order("id"))
       .catch(function () { return []; })
   ]);
 
@@ -258,7 +260,8 @@ async function obtenerOrden(id) {
 
   return {
     orden: orden, items: items, pagos: pagos, historial: historial,
-    garantias: garantias, cierre: cierre, devoluciones: devoluciones
+    garantias: garantias, cierre: cierre, devoluciones: devoluciones,
+    gastos: gastos || []
   };
 }
 
@@ -284,7 +287,7 @@ async function cierresDeOrdenes(ids) {
   return mapa;
 }
 
-async function crearOrden(cab, items, pago) {
+async function crearOrden(cab, items, pago, gastos) {
   let clienteId = cab.cliente_id || null;
 
   if (!clienteId) {
@@ -307,7 +310,8 @@ async function crearOrden(cab, items, pago) {
     estado: cab.estado || "diagnostico",
     prioridad: cab.prioridad || "normal",
     envio: 0,
-    gastos: num(cab.gastos),
+    gastos: 0,
+    pago_tecnico: num(cab.pago_tecnico),
     descuento: num(cab.descuento),
     garantia_dias: Math.max(0, Math.round(num(cab.garantia_dias))),
     fecha_prometida: cab.fecha_prometida || null,
@@ -345,9 +349,9 @@ async function crearOrden(cab, items, pago) {
         servicio_id: i.servicio_id || null,
         descripcion: i.descripcion.trim(),
         cantidad: numCantidad(i.cantidad) || 1,
-        costo_unitario: num(i.costo_unitario),
+        costo_unitario: 0,
         precio_unitario: num(i.precio_unitario),
-        envio: num(i.envio),
+        envio: 0,
         costo_repuestos: num(i.costo_repuestos),
         origen_repuesto: i.origen_repuesto || "ninguno",
         donante_componente_id: i.donante_componente_id ? Number(i.donante_componente_id) : null,
@@ -372,8 +376,20 @@ async function crearOrden(cab, items, pago) {
     });
   }
 
+  const filasGasto = (gastos || []).filter(function (g) {
+    return g && g.descripcion && g.descripcion.trim() && num(g.monto) > 0;
+  }).map(function (g) {
+    return {
+      orden_id: orden.id,
+      tipo: g.tipo === "envio" ? "envio" : "otro",
+      descripcion: g.descripcion.trim(),
+      monto: num(g.monto)
+    };
+  });
+
   try {
     if (filas.length) await db(sb.from("orden_items").insert(filas));
+    if (filasGasto.length) await db(sb.from("orden_gastos").insert(filasGasto));
     if (filasPago.length) await db(sb.from("pagos").insert(filasPago));
   } catch (e) {
     // Si una pieza del inventario no está disponible o falla un pago,
@@ -387,7 +403,7 @@ async function crearOrden(cab, items, pago) {
 
 async function actualizarOrden(id, campos) {
   const permitidos = ["equipo", "marca", "modelo", "imei", "color", "falla", "diagnostico",
-    "tecnico", "estado", "prioridad", "envio", "envio_extra", "gastos", "descuento",
+    "tecnico", "pago_tecnico", "estado", "prioridad", "descuento",
     "garantia_dias", "fecha_prometida", "notas", "cliente_id", "clave_tipo", "clave_valor"];
   const fila = {};
   permitidos.forEach(function (k) {
@@ -441,9 +457,9 @@ async function agregarItem(ordenId, item) {
     servicio_id: item.servicio_id || null,
     descripcion: item.descripcion.trim(),
     cantidad: numCantidad(item.cantidad) || 1,
-    costo_unitario: num(item.costo_unitario),
+    costo_unitario: 0,
     precio_unitario: num(item.precio_unitario),
-    envio: num(item.envio),
+    envio: 0,
     costo_repuestos: num(item.costo_repuestos),
     origen_repuesto: item.origen_repuesto || "ninguno",
     donante_componente_id: item.donante_componente_id ? Number(item.donante_componente_id) : null,
@@ -456,9 +472,9 @@ async function actualizarItem(id, item) {
     servicio_id: item.servicio_id || null,
     descripcion: item.descripcion.trim(),
     cantidad: numCantidad(item.cantidad) || 1,
-    costo_unitario: num(item.costo_unitario),
+    costo_unitario: 0,
     precio_unitario: num(item.precio_unitario),
-    envio: num(item.envio),
+    envio: 0,
     costo_repuestos: num(item.costo_repuestos),
     origen_repuesto: item.origen_repuesto || "ninguno",
     donante_componente_id: item.donante_componente_id ? Number(item.donante_componente_id) : null,
@@ -468,6 +484,28 @@ async function actualizarItem(id, item) {
 
 async function eliminarItem(id) {
   return db(sb.from("orden_items").delete().eq("id", id));
+}
+
+/* ---------------- GASTOS DE LA ORDEN ---------------- */
+async function agregarGastoOrden(ordenId, gasto) {
+  return db(sb.from("orden_gastos").insert({
+    orden_id: ordenId,
+    tipo: gasto.tipo === "envio" ? "envio" : "otro",
+    descripcion: (gasto.descripcion || "").trim(),
+    monto: num(gasto.monto)
+  }).select().single());
+}
+
+async function actualizarGastoOrden(id, gasto) {
+  return db(sb.from("orden_gastos").update({
+    tipo: gasto.tipo === "envio" ? "envio" : "otro",
+    descripcion: (gasto.descripcion || "").trim(),
+    monto: num(gasto.monto)
+  }).eq("id", id).select().single());
+}
+
+async function eliminarGastoOrden(id) {
+  return db(sb.from("orden_gastos").delete().eq("id", id));
 }
 
 /* ---------------- PAGOS ---------------- */
