@@ -648,7 +648,8 @@ function componenteDesdeItem(item) {
 
 function etiquetaBotonRepuesto(res) {
   if (res.origen_repuesto === "inventario") {
-    return "Inv: " + (res.componente ? res.componente.nombre : "Elegir pieza");
+    var c = res.componente;
+    return "Inv: " + (c ? (c.nombre || c.componente || "Pieza") : "Elegir pieza");
   }
   if (res.origen_repuesto === "proveedor") return "Proveedor";
   return "Sin repuesto";
@@ -668,7 +669,7 @@ function actualizarBotonRepuesto(btn, res) {
   } else if (res.origen_repuesto === "inventario" && res.componente) {
     var c = res.componente;
     titulo = "#D-" + String(c.donante_numero || "").padStart(4, "0") + " · " +
-      [c.marca, c.modelo].filter(Boolean).join(" ") + " · " + c.nombre + " · " + cop(res.costo_repuestos);
+      [c.marca, c.modelo].filter(Boolean).join(" ") + " · " + (c.nombre || c.componente || "Pieza") + " · " + cop(res.costo_repuestos);
   }
   btn.title = titulo;
 
@@ -731,8 +732,9 @@ function modalElegirPiezaRepuesto(excluir, callback) {
     if (!b) return;
     var p = piezas.find(function (x) { return String(x.componente_id) === String(b.dataset.piezaId); });
     if (!p) return;
+    var pieza = Object.assign({}, p, { nombre: p.nombre || p.componente || "Pieza" });
     cerrarModalSecundario();
-    callback(p);
+    callback(pieza);
   });
   cargar("");
 }
@@ -780,7 +782,7 @@ function configurarRepuestoItem(datos, callback) {
   function resumenPieza(c) {
     if (!c) return '<span class="mini">Sin pieza seleccionada.</span>';
     return "<b>#D-" + String(c.donante_numero || "").padStart(4, "0") + " · " + esc([c.marca, c.modelo].filter(Boolean).join(" ")) + "</b>" +
-      "<small class=\"block\">" + esc(c.nombre) + " · Estimado " + cop(c.precio_estimado) + "</small>";
+      "<small class=\"block\">" + esc(c.nombre || c.componente || "Pieza") + " · Estimado " + cop(c.precio_estimado) + "</small>";
   }
 
   function actualizarManoObra() {
