@@ -584,6 +584,7 @@ async function vistaNueva() {
   });
   $("#gastos-orden").addEventListener("input", recalcularForm);
   $("#gastos-orden").addEventListener("change", recalcularForm);
+  $("#gastos-orden").addEventListener("click", recalcularForm);
   $("#o-tecnico").addEventListener("change", function () {
     actualizarPagoTecnico("#o-tecnico", "#o-pago-tecnico-wrap", "#o-pago-tecnico");
     recalcularForm();
