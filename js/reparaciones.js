@@ -587,11 +587,11 @@ function componentesSeleccionados(excluirBtn) {
 
 function modalElegirPiezaRepuesto(excluir, callback) {
   var piezas = [];
-  abrirModal(
+  abrirModalSecundario(
     "<h3>Elegir pieza del inventario</h3>" +
     '<div class="f-busca"><i class="ti ti-search"></i><input id="rp-buscar" placeholder="Buscar marca, modelo o pieza..." autocomplete="off"></div>' +
     '<div id="rp-lista" class="rep-picker-lista">' + cargando() + "</div>" +
-    '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button></div>'
+    '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar-sec>Cancelar</button></div>'
   );
 
   async function cargar(texto) {
@@ -621,7 +621,7 @@ function modalElegirPiezaRepuesto(excluir, callback) {
     if (!b) return;
     var p = piezas.find(function (x) { return String(x.componente_id) === String(b.dataset.piezaId); });
     if (!p) return;
-    cerrarModal();
+    cerrarModalSecundario();
     callback(p);
   });
   cargar("");
@@ -662,7 +662,7 @@ function configurarRepuestoItem(datos, callback) {
           '<p class="mini" id="ri-sugerido">' + (seleccion.componente ? "Valor estimado: " + cop(seleccion.componente.precio_estimado) + ". Puedes cambiarlo." : "Elige una pieza para ver su valor estimado.") + "</p>" +
         "</div>" +
         '<div class="rep-mano-obra" id="ri-mano-obra"></div>' +
-        '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+        '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar-sec>Cancelar</button>' +
           '<button class="btn" id="ri-guardar"><i class="ti ti-check"></i> Aplicar</button></div>' +
       "</form>";
   }
@@ -685,7 +685,7 @@ function configurarRepuestoItem(datos, callback) {
     }
   }
 
-  abrirModal(html());
+  abrirModalSecundario(html());
 
   function toggleOrigen() {
     var o = $("#ri-origen").value;
@@ -706,6 +706,7 @@ function configurarRepuestoItem(datos, callback) {
       proveedor_repuesto: ""
     };
     modalElegirPiezaRepuesto(componentesSeleccionados(), function (p) {
+      cerrarModalSecundario();
       configurarRepuestoItem({
         origen_repuesto: "inventario",
         componente: p,
@@ -742,7 +743,7 @@ function configurarRepuestoItem(datos, callback) {
       costo_repuestos: costo,
       proveedor_repuesto: proveedor
     });
-    cerrarModal();
+    cerrarModalSecundario();
   });
 
   toggleOrigen();

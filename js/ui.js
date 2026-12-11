@@ -185,11 +185,44 @@ function cerrarModal() {
   document.body.classList.remove("sin-scroll");
 }
 
+/* Modales apilados: se abren encima de la modal actual sin destruirla.
+   Al cerrarlos se vuelve a la modal de abajo. */
+var _modalesSecundarios = [];
+
+function abrirModalSecundario(html, ancho) {
+  var overlay = document.createElement("div");
+  overlay.className = "modal";
+  overlay.style.zIndex = String(110 + _modalesSecundarios.length * 10);
+  var box = document.createElement("div");
+  box.className = "modal-box" + (ancho ? " " + ancho : "");
+  box.innerHTML =
+    '<button type="button" class="modal-x" data-cerrar-sec title="Cerrar" aria-label="Cerrar">' +
+      '<i class="ti ti-x"></i>' +
+    "</button>" + html;
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  document.body.classList.add("sin-scroll");
+  _modalesSecundarios.push(overlay);
+  return box;
+}
+
+function cerrarModalSecundario() {
+  var overlay = _modalesSecundarios.pop();
+  if (overlay) overlay.remove();
+  if (!_modalesSecundarios.length && $("#modal").classList.contains("oculto")) {
+    document.body.classList.remove("sin-scroll");
+  }
+}
+
 /* Las modales solo se cierran con sus botones (X, Cancelar o Cerrar).
    No se cierran al hacer clic fuera ni al arrastrar hacia el fondo. */
 document.addEventListener("click", function (e) {
   var c = e.target.closest && e.target.closest("[data-cerrar]");
   if (c) cerrarModal();
+});
+document.addEventListener("click", function (e) {
+  var c = e.target.closest && e.target.closest("[data-cerrar-sec]");
+  if (c) cerrarModalSecundario();
 });
 
 let _ultimoAvisoInvalido = 0;
