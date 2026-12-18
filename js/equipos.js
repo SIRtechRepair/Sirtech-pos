@@ -747,7 +747,7 @@ async function modalVentaEq() {
         '<div class="grid-2-in">' +
           '<div><label class="lb">Cuota inicial</label><input id="ev-inicial" type="number" value="0"></div>' +
           '<div><label class="lb">Número de cuotas</label><input id="ev-ncuotas" type="number" value="0"></div>' +
-          '<div><label class="lb">Fecha límite cuota 1</label><input id="ev-primer-pago" type="date" value="' + fechaConDia(mesSiguiente(), 5) + '"></div>' +
+          '<div><label class="lb">Fecha de la cuota 1</label><input id="ev-primer-pago" type="date" value=""></div>' +
           '<div><label class="lb">Cuota mensual (calculada)</label><input id="ev-vcuota" type="number" readonly></div>' +
         "</div>" +
         '<div class="sep"></div>' +
@@ -945,7 +945,11 @@ async function modalVentaEq() {
         html += "</tbody></table>";
         prev.innerHTML = html;
       } else {
-        prev.innerHTML = '<p class="mini-vacio">Completa los datos para ver las cuotas.</p>';
+        prev.innerHTML = '<p class="mini-vacio">' +
+          (tipo === "cuotas" && n > 0 && !fecha1
+            ? "Elige la fecha de la cuota 1 para ver las cuotas."
+            : "Completa los datos para ver las cuotas.") +
+          "</p>";
       }
     }
 
@@ -1051,7 +1055,7 @@ async function modalVentaEq() {
       if (fin.contado < 0) throw new Error("El precio de contado no puede ser negativo.");
       if (tipo === "cuotas") {
         if (fin.n <= 0) throw new Error("Escribe el número de cuotas.");
-        if (!fin.fecha1) throw new Error("Escribe la fecha límite de la cuota 1.");
+        if (!fin.fecha1) throw new Error("Selecciona la fecha de la cuota 1.");
         if (fin.inicial < 0 || fin.inicial >= fin.contado) throw new Error("La cuota inicial debe ser menor al precio de contado.");
         if (fin.base <= 0) throw new Error("La cuota mensual debe ser mayor a 0.");
       }
@@ -1182,6 +1186,10 @@ async function registrarVentaEq(venta, pagos, contratoBase, agregados) {
 /* Segundo paso de la venta a cuotas: datos que llenan el contrato. */
 function modalDatosContratoEq(ctx) {
   var v = ctx.venta || {};
+  if (!v.primer_pago) {
+    toast("Selecciona la fecha de la cuota 1 antes de generar el contrato.", "error");
+    return;
+  }
   var u = ctx.unidad || {};
   var eqNombre = v.equipo || u.modelo || "";
   var capacidad = v.almacenamiento || u.almacenamiento || "";
