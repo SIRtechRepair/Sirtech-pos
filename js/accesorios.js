@@ -251,9 +251,9 @@ function modalEditarLote(l, p) {
     '<form id="form-lote" class="form-modal">' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Fecha</label><input id="lo-fecha" type="date" value="' + inputDate(l.fecha) + '"></div>' +
-        '<div><label class="lb">Cantidad inicial</label><input id="lo-inicial" type="number" value="' + Number(l.cantidad_inicial) + '" required></div>' +
-        '<div><label class="lb">Cantidad restante</label><input id="lo-restante" type="number" value="' + Number(l.cantidad_restante) + '" required></div>' +
-        '<div><label class="lb">Costo unitario</label><input id="lo-costo" type="number" value="' + Number(l.costo_unitario) + '" required></div>' +
+        '<div><label class="lb">Cantidad inicial</label><input id="lo-inicial" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(l.cantidad_inicial) + '" required></div>' +
+        '<div><label class="lb">Cantidad restante</label><input id="lo-restante" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(l.cantidad_restante) + '" required></div>' +
+        '<div><label class="lb">Costo unitario</label><input id="lo-costo" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(l.costo_unitario) + '" required></div>' +
         '<div><label class="lb">Proveedor</label><input id="lo-proveedor" value="' + esc(l.proveedor || "") + '"></div>' +
       "</div>" +
       '<label class="lb">Nota</label><input id="lo-nota" value="' + esc(l.nota || "") + '">' +
@@ -268,7 +268,7 @@ function modalEditarLote(l, p) {
         p_lote_id: l.id,
         p_cantidad_inicial: numCantidad($("#lo-inicial")),
         p_cantidad_restante: numCantidad($("#lo-restante")),
-        p_costo_unitario: num($("#lo-costo").value),
+        p_costo_unitario: numCampo($("#lo-costo")),
         p_fecha: $("#lo-fecha").value || null,
         p_proveedor: $("#lo-proveedor").value.trim(),
         p_nota: $("#lo-nota").value.trim()
@@ -287,8 +287,8 @@ function modalAjusteStock(p) {
     '<p class="modal-sub">' + esc(p.nombre) + " · Stock actual: " + p.stock + "</p>" +
     '<form id="form-ajuste" class="form-modal">' +
       '<div class="grid-2-in">' +
-        '<div><label class="lb">Nuevo stock</label><input id="aj-stock" type="number" value="' + Number(p.stock) + '" required></div>' +
-        '<div><label class="lb">Costo para el ajuste</label><input id="aj-costo" type="number" value="' + Number(p.costo_promedio || 0) + '"></div>' +
+        '<div><label class="lb">Nuevo stock</label><input id="aj-stock" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(p.stock) + '" required></div>' +
+        '<div><label class="lb">Costo para el ajuste</label><input id="aj-costo" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(p.costo_promedio) + '"></div>' +
       "</div>" +
       '<p class="mini">Si el stock sube, se crea un lote de ajuste. Si baja, se consumen los lotes más antiguos.</p>' +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
@@ -301,7 +301,7 @@ function modalAjusteStock(p) {
       await db(sb.rpc("ajustar_stock", {
         p_producto_id: p.id,
         p_nuevo_stock: numCantidad($("#aj-stock")),
-        p_costo_unitario: num($("#aj-costo").value)
+        p_costo_unitario: numCampo($("#aj-costo"))
       }));
       cerrarModal();
       toast("Stock ajustado");
@@ -312,6 +312,23 @@ function modalAjusteStock(p) {
 
 async function modalIngresoAcc(producto) {
   var esNuevo = !producto;
+  // El costo de un ingreso es el de la nueva compra, no el promedio actual.
+  // Se sugiere el último costo de compra (lote más reciente) y, si no hay
+  // lotes, el costo promedio redondeado a 2 decimales.
+  var costoInicial = 0;
+  if (producto) {
+    costoInicial = Number(producto.costo_promedio || 0);
+    try {
+      var ultimos = await db(sb.from("producto_lotes")
+        .select("costo_unitario")
+        .eq("producto_id", producto.id)
+        .order("id", { ascending: false })
+        .limit(1));
+      if (ultimos && ultimos.length) {
+        costoInicial = Number(ultimos[0].costo_unitario || 0);
+      }
+    } catch (e) { /* usa el costo promedio redondeado */ }
+  }
   abrirModal(
     "<h3>" + (esNuevo ? "Nuevo producto" : "Ingreso de inventario") + "</h3>" +
     '<form id="form-ingreso" class="form-modal">' +
@@ -319,9 +336,9 @@ async function modalIngresoAcc(producto) {
       '<input id="ing-nombre" list="acc-prod-dl" placeholder="Buscar o escribir producto…" value="' + esc(producto ? producto.nombre : "") + '" ' + (esNuevo ? "" : "readonly") + ' required>' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Categoría</label><input id="ing-categoria" value="' + esc(producto ? producto.categoria || "" : "") + '" placeholder="General"></div>' +
-        '<div><label class="lb">Precio de venta</label><input id="ing-precio" type="number" inputmode="numeric" value="' + (producto ? Number(producto.precio || 0) : 0) + '"></div>' +
-        '<div><label class="lb">Cantidad</label><input id="ing-cant" type="number" inputmode="numeric" value="1" required></div>' +
-        '<div><label class="lb">Costo unitario</label><input id="ing-costo" type="number" inputmode="numeric" value="' + (producto ? Number(producto.costo_promedio || 0) : 0) + '" required></div>' +
+        '<div><label class="lb">Precio de venta</label><input id="ing-precio" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(producto ? producto.precio : 0) + '"></div>' +
+        '<div><label class="lb">Cantidad</label><input id="ing-cant" type="number" inputmode="decimal" step="any" min="0.01" value="1" required></div>' +
+        '<div><label class="lb">Costo unitario</label><input id="ing-costo" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(costoInicial) + '" required title="Costo de esta compra. Se sugiere el último costo de compra; puedes cambiarlo."></div>' +
         '<div><label class="lb">Proveedor</label><input id="ing-proveedor" placeholder="Opcional"></div>' +
         '<div><label class="lb">Fecha</label><input id="ing-fecha" type="date" value="' + hoyInput() + '"></div>' +
       "</div>" +
@@ -339,14 +356,20 @@ async function modalIngresoAcc(producto) {
     try {
       var nombre = $("#ing-nombre").value.trim();
       var existente = accProductoPorNombre(nombre);
+      var precio = numCampo($("#ing-precio"));
+      var cantidad = numCantidad($("#ing-cant"));
+      var costo = numCampo($("#ing-costo"));
+      if (cantidad <= 0) throw new Error("La cantidad debe ser mayor a 0.");
+      if (costo < 0) throw new Error("El costo no puede ser negativo.");
+      if (precio < 0) throw new Error("El precio no puede ser negativo.");
       var prod = {
         nombre: existente ? existente.nombre : nombre,
         categoria: $("#ing-categoria").value.trim() || "General",
-        precio: num($("#ing-precio").value)
+        precio: precio
       };
       var lote = {
-        cantidad: numCantidad($("#ing-cant")),
-        costo_unitario: num($("#ing-costo").value),
+        cantidad: cantidad,
+        costo_unitario: costo,
         proveedor: $("#ing-proveedor").value.trim(),
         fecha: $("#ing-fecha").value || hoyInput(),
         nota: $("#ing-nota").value.trim()
@@ -366,8 +389,8 @@ function modalEditarProducto(p) {
       '<label class="lb">Producto</label><input value="' + esc(p.nombre) + '" readonly>' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Categoría</label><input id="pr-categoria" value="' + esc(p.categoria || "") + '"></div>' +
-        '<div><label class="lb">Precio de venta</label><input id="pr-precio" type="number" value="' + Number(p.precio || 0) + '"></div>' +
-        '<div><label class="lb">Stock mínimo</label><input id="pr-min" type="number" value="' + Number(p.stock_minimo || 0) + '"></div>' +
+        '<div><label class="lb">Precio de venta</label><input id="pr-precio" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(p.precio) + '"></div>' +
+        '<div><label class="lb">Stock mínimo</label><input id="pr-min" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(p.stock_minimo) + '"></div>' +
         '<div><label class="lb">Estado</label><select id="pr-activo"><option value="true"' + (p.activo ? " selected" : "") + '>Activo</option><option value="false"' + (!p.activo ? " selected" : "") + '>Inactivo</option></select></div>' +
       "</div>" +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
@@ -377,7 +400,7 @@ function modalEditarProducto(p) {
   $("#form-prod").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      var precio = num($("#pr-precio").value);
+      var precio = numCampo($("#pr-precio"));
       var stockMinimo = numCantidad($("#pr-min"));
       if (precio < 0 || stockMinimo < 0) throw new Error("El precio y el stock mínimo no pueden ser negativos.");
       await db(sb.from("productos").update({
@@ -495,12 +518,12 @@ function modalVentaAcc() {
       '<div class="box-head" style="margin-top:14px"><h3>Productos</h3><button type="button" class="btn-ghost btn-sm" id="va-add"><i class="ti ti-plus"></i> Agregar</button></div>' +
       '<div id="va-items"></div>' +
       '<div class="grid-3-in">' +
-        '<div><label class="lb">Descuento</label><input id="va-desc" type="number" value="0"></div>' +
-        '<div><label class="lb">Envío</label><input id="va-envio" type="number" value="0"></div>' +
-        '<div><label class="lb">Costos (FIFO)</label><input id="va-gastos" type="number" value="0" readonly title="Se calcula automáticamente con los lotes más antiguos"></div>' +
+        '<div><label class="lb">Descuento</label><input id="va-desc" type="number" inputmode="decimal" step="any" min="0" value="0"></div>' +
+        '<div><label class="lb">Envío</label><input id="va-envio" type="number" inputmode="decimal" step="any" min="0" value="0"></div>' +
+        '<div><label class="lb">Costos (FIFO)</label><input id="va-gastos" type="number" step="any" value="0" readonly title="Se calcula automáticamente con los lotes más antiguos"></div>' +
       "</div>" +
       '<div class="grid-2-in">' +
-        '<div><label class="lb">Abono inicial</label><input id="va-abono" type="number" value="0"></div>' +
+        '<div><label class="lb">Abono inicial</label><input id="va-abono" type="number" inputmode="decimal" step="any" min="0" value="0"></div>' +
         '<div><label class="lb">Método</label><select id="va-metodo">' + accMetodos("efectivo") + "</select></div>" +
       "</div>" +
       '<div class="res-linea" style="margin-top:12px"><span>Total</span><b id="va-total">$0</b></div>' +
@@ -528,7 +551,7 @@ function modalVentaAcc() {
           producto: p,
           descripcion: $(".va-prod", f).value.trim(),
           cantidad: numCantidad($(".va-cant", f)) || 1,
-          precio_unitario: num($(".va-precio", f).value)
+          precio_unitario: numCampo($(".va-precio", f))
         };
       }).filter(function (i) { return i.descripcion; });
       if (!items.length) throw new Error("Agrega al menos un producto.");
@@ -537,13 +560,13 @@ function modalVentaAcc() {
         if (i.cantidad <= 0) throw new Error("La cantidad debe ser mayor a 0.");
         if (i.precio_unitario < 0) throw new Error("El precio no puede ser negativo.");
       });
-      var descuento = num($("#va-desc").value);
-      var envio = num($("#va-envio").value);
+      var descuento = numCampo($("#va-desc"));
+      var envio = numCampo($("#va-envio"));
       if (descuento < 0) throw new Error("El descuento no puede ser negativo.");
       if (envio < 0) throw new Error("El envío no puede ser negativo.");
       var totalVenta = items.reduce(function (s, i) { return s + i.cantidad * i.precio_unitario; }, 0) - descuento;
       if (totalVenta < 0) throw new Error("El descuento no puede superar el total de la venta.");
-      var abono = num($("#va-abono").value);
+      var abono = numCampo($("#va-abono"));
       if (abono > totalVenta + 0.5) {
         throw new Error("El abono inicial supera el total de la venta (" + cop(totalVenta) + ").");
       }
@@ -581,14 +604,14 @@ function vaFila(producto) {
   div.className = "fila-acc";
   div.innerHTML =
     '<input class="va-prod" list="acc-prod-dl" placeholder="Producto…" value="' + esc(p ? p.nombre : "") + '">' +
-    '<input class="va-cant" type="number" min="0.5" step="0.5" value="1" title="Cantidad">' +
-    '<input class="va-precio" type="number" inputmode="numeric" value="' + (p ? Number(p.precio || 0) : 0) + '" title="Precio">' +
+    '<input class="va-cant" type="number" inputmode="decimal" min="0.5" step="0.5" value="1" title="Cantidad">' +
+    '<input class="va-precio" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(p ? p.precio : 0) + '" title="Precio">' +
     '<span class="it-sub mono">$0</span>' +
     '<button type="button" class="x" data-quitar-va title="Quitar"><i class="ti ti-x"></i></button>';
   $("#va-items").appendChild(div);
   $(".va-prod", div).addEventListener("change", function () {
     var prod = accProductoPorNombre(this.value);
-    if (prod) $(".va-precio", div).value = Number(prod.precio || 0);
+    if (prod) $(".va-precio", div).value = valorNumero(prod.precio);
     vaRecalcular();
   });
   vaRecalcular();
@@ -601,13 +624,13 @@ function vaRecalcular() {
   var total = 0;
   $$("#va-items .fila-acc").forEach(function (f) {
     var c = numCantidad($(".va-cant", f)) || 1;
-    var p = num($(".va-precio", f).value);
+    var p = numCampo($(".va-precio", f));
     total += c * p;
     $(".it-sub", f).textContent = cop(c * p);
   });
-  var desc = num($("#va-desc").value);
-  var costo = num($("#va-gastos").value);
-  var envio = num($("#va-envio").value);
+  var desc = numCampo($("#va-desc"));
+  var costo = numCampo($("#va-gastos"));
+  var envio = numCampo($("#va-envio"));
   var gan = total - desc - costo - envio;
   $("#va-total").textContent = cop(total - desc);
   $("#va-ganancia").textContent = cop(gan);
@@ -636,9 +659,9 @@ async function vaCostoFifo() {
 
   var venta = 0;
   filas.forEach(function (f) {
-    venta += (numCantidad($(".va-cant", f)) || 1) * num($(".va-precio", f).value);
+    venta += (numCantidad($(".va-cant", f)) || 1) * numCampo($(".va-precio", f));
   });
-  var gan = venta - num($("#va-desc").value) - total - num($("#va-envio").value);
+  var gan = venta - numCampo($("#va-desc")) - total - numCampo($("#va-envio"));
   $("#va-ganancia").textContent = cop(gan);
   $("#va-ganancia").className = gan < 0 ? "rojo" : "verde";
 }
@@ -714,9 +737,9 @@ function modalEditarVentaAcc(v) {
       '<div class="grid-2-in">' +
         '<div><label class="lb">Fecha</label><input id="eva-fecha" type="date" value="' + inputDate(v.fecha) + '"></div>' +
         '<div><label class="lb">Cliente</label><input id="eva-cliente" value="' + esc(v.cliente_nombre || "") + '"></div>' +
-        '<div><label class="lb">Descuento</label><input id="eva-desc" type="number" value="' + Number(v.descuento || 0) + '"></div>' +
-        '<div><label class="lb">Envío</label><input id="eva-envio" type="number" value="' + Number(v.envio || 0) + '"></div>' +
-        '<div><label class="lb">Otros gastos</label><input id="eva-gastos" type="number" value="' + Number(v.gastos || 0) + '"></div>' +
+        '<div><label class="lb">Descuento</label><input id="eva-desc" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(v.descuento) + '"></div>' +
+        '<div><label class="lb">Envío</label><input id="eva-envio" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(v.envio) + '"></div>' +
+        '<div><label class="lb">Otros gastos</label><input id="eva-gastos" type="number" inputmode="decimal" step="any" min="0" value="' + valorNumero(v.gastos) + '"></div>' +
       "</div>" +
       '<label class="lb">Notas</label><input id="eva-notas" value="' + esc(v.notas || "") + '">' +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
@@ -726,9 +749,9 @@ function modalEditarVentaAcc(v) {
   $("#form-edit-venta-acc").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      var descuento = num($("#eva-desc").value);
-      var envio = num($("#eva-envio").value);
-      var gastos = num($("#eva-gastos").value);
+      var descuento = numCampo($("#eva-desc"));
+      var envio = numCampo($("#eva-envio"));
+      var gastos = numCampo($("#eva-gastos"));
       if (descuento < 0 || envio < 0 || gastos < 0) {
         throw new Error("El descuento, el envío y los gastos no pueden ser negativos.");
       }
@@ -772,7 +795,7 @@ function modalAbonoAcc(v, saldo) {
     '<form id="form-abono-acc" class="form-modal">' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Fecha</label><input id="aa-fecha" type="date" value="' + hoyInput() + '" required></div>' +
-        '<div><label class="lb">Monto</label><input id="aa-monto" type="number" value="' + (saldo || "") + '" required></div>' +
+        '<div><label class="lb">Monto</label><input id="aa-monto" type="number" inputmode="decimal" step="any" min="0" value="' + (saldo ? valorNumero(saldo) : "") + '" required></div>' +
         '<div><label class="lb">Método</label><select id="aa-metodo">' + accMetodos("efectivo") + "</select></div>" +
         '<div><label class="lb">Nota</label><input id="aa-nota" placeholder="Opcional"></div>' +
       "</div>" +
@@ -783,7 +806,7 @@ function modalAbonoAcc(v, saldo) {
   $("#form-abono-acc").addEventListener("submit", async function (e) {
     e.preventDefault();
     try {
-      var monto = num($("#aa-monto").value);
+      var monto = numCampo($("#aa-monto"));
       if (monto <= 0) throw new Error("Escribe un monto mayor a 0.");
       if (monto > Number(saldo || 0) + 0.5) {
         throw new Error("El abono supera el saldo pendiente (" + cop(saldo) + ").");
@@ -849,11 +872,11 @@ function modalGarantiaAcc() {
     '<form id="form-garantia" class="form-modal">' +
       '<div class="grid-2-in">' +
         '<div><label class="lb">Producto defectuoso</label><input id="ga-prod" list="acc-prod-dl" placeholder="Buscar producto…"></div>' +
-        '<div><label class="lb">Cantidad</label><input id="ga-cant" type="number" value="1" required></div>' +
+        '<div><label class="lb">Cantidad</label><input id="ga-cant" type="number" inputmode="decimal" step="any" min="0.01" value="1" required></div>' +
         '<div><label class="lb">Origen</label><select id="ga-origen"><option value="post_venta">Falla post-venta</option><option value="tienda">Defectuoso en tienda</option></select></div>' +
         '<div><label class="lb">Venta # (opcional)</label><input id="ga-venta" type="number" placeholder="Opcional"></div>' +
         '<div><label class="lb">Producto de reemplazo</label><input id="ga-rep" list="acc-prod-dl" placeholder="Opcional"></div>' +
-        '<div><label class="lb">Cantidad reemplazo</label><input id="ga-cant-rep" type="number" value="0"></div>' +
+        '<div><label class="lb">Cantidad reemplazo</label><input id="ga-cant-rep" type="number" inputmode="decimal" step="any" min="0" value="0"></div>' +
       "</div>" +
       '<label class="lb">Motivo</label><input id="ga-motivo" placeholder="Falla, defecto de fábrica…">' +
       '<label class="lb">Notas</label><input id="ga-notas" placeholder="Opcional">' +

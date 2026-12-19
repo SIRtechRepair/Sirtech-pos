@@ -69,6 +69,26 @@ function numCantidad(v) {
   return neg ? -n : n;
 }
 
+/* Valor numérico de un campo del formulario. Los <input type="number">
+   entregan el valor con punto decimal; num() interpreta el punto como
+   separador de miles, así que para ellos se usa valueAsNumber. */
+function numCampo(el) {
+  if (typeof el === "string") el = $(el);
+  if (!el) return 0;
+  if (el.type === "number") {
+    return isFinite(el.valueAsNumber) ? el.valueAsNumber : 0;
+  }
+  return num(el.value);
+}
+
+/* Número listo para precargar un <input type="number">: sin decimales
+   sobrantes ni artefactos de coma flotante (máximo 2 decimales). */
+function valorNumero(v) {
+  var n = Number(v);
+  if (!isFinite(n)) n = 0;
+  return String(Math.round(n * 100) / 100);
+}
+
 function cop(v) {
   var n = Math.round(Number(v) || 0);
   return (n < 0 ? "-$" : "$") + MONEY.format(Math.abs(n));
