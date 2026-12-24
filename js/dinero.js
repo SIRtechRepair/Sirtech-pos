@@ -82,10 +82,11 @@ async function pintarDinero() {
         (devoluciones > 0.5 ? kpi("Devoluciones", cop(devoluciones), "ti-arrow-back-up", "rojo") : "") +
         kpi("Gastos", cop(gastos), "ti-trending-down", "rojo") +
       "</div>" +
-      (otros.transferencia || otros.tarjeta || otros.otro
+      (otros.transferencia || otros.tarjeta || otros.otro || otros.permuta
         ? '<p class="mini-nota">Otros medios: ' +
           [otros.transferencia ? "transferencia " + cop(otros.transferencia) : "",
            otros.tarjeta ? "tarjeta " + cop(otros.tarjeta) : "",
+           otros.permuta ? "equipo en parte de pago " + cop(otros.permuta) : "",
            otros.otro ? "otro " + cop(otros.otro) : ""].filter(Boolean).join(" · ") + "</p>"
         : "") +
 

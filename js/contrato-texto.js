@@ -49,7 +49,7 @@ const CONTRATO_BLOQUES = [
 
   { t: "titulo", x: `QUINTA. FORMA DE PAGO` },
   { t: "parrafo", x: `El precio se pagará de la siguiente manera:` },
-  { t: "bullet", x: `Cuota inicial: {{precio.inicialFmt}} COP, pagados el día {{precio.fechaInicial}}.` },
+  { t: "bullet", x: `Cuota inicial: {{precio.inicialFmt}} COP ({{precio.inicialDetalle}}), pagados el día {{precio.fechaInicial}}.` },
   { t: "bullet", x: `Cuotas restantes: {{precio.ncuotas}} cuotas restantes de {{precio.valorCuotaFmt}} COP, pagaderas según la siguiente tabla. La última cuota se ajusta para completar el total.` },
   { t: "tablaCuotas" },
 

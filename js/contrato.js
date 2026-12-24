@@ -118,6 +118,32 @@ function numeroALetras(n) {
 
 /* ---------------- Datos de la venta al contrato ---------------- */
 
+function detalleInicialTexto(detalle, totalInicial) {
+  var d = detalle || {};
+  var total = Math.round(Number(totalInicial || 0));
+  var forma = String(d.forma || "").toLowerCase();
+  var efectivo = Math.round(Number(d.efectivo || 0));
+  var equipo = Math.round(Number(d.equipo_valor || 0));
+  var desc = String(d.equipo_descripcion || "").trim();
+  if (!desc) {
+    desc = [d.equipo_modelo || "", d.equipo_imei ? "IMEI " + d.equipo_imei : ""]
+      .filter(Boolean).join(" · ");
+  }
+  if (!forma && total > 0) forma = "efectivo";
+
+  if (forma === "equipo") {
+    return "solo equipo en parte de pago: " + (desc || "equipo recibido") +
+      ", valorado en " + cop(equipo);
+  }
+  if (forma === "mixto") {
+    return "efectivo más equipo en parte de pago: " + cop(efectivo) +
+      " en efectivo + " + (desc || "equipo recibido") +
+      ", valorado en " + cop(equipo);
+  }
+  if (total <= 0) return "sin cuota inicial";
+  return "solo efectivo";
+}
+
 function prepararDatosContrato(venta, cuotas, base) {
   var v = venta || {};
   var b = base || {};
@@ -146,6 +172,7 @@ function prepararDatosContrato(venta, cuotas, base) {
     precio: {
       total: Math.round(Number(v.total || 0)),
       inicial: Math.round(Number(v.inicial || 0)),
+      inicialDetalle: v.inicial_detalle || {},
       ncuotas: Math.max(0, Math.round(Number(v.numero_cuotas || 0))),
       valorCuota: Math.round(Number(v.valor_cuota || 0)),
       primerPago: v.primer_pago || "",
@@ -175,6 +202,7 @@ function prepararDatosWord(datos) {
   var eq = d.equipo || {};
   var total = Math.round(Number(d.precio && d.precio.total || 0));
   var inicial = Math.round(Number(d.precio && d.precio.inicial || 0));
+  var inicialDetalle = detalleInicialTexto(d.precio && d.precio.inicialDetalle, inicial);
   var n = Math.max(0, Math.round(Number(d.precio && d.precio.ncuotas || 0)));
   var valorCuota = Math.round(Number(d.precio && d.precio.valorCuota || 0));
   var fecha = d.fecha || new Date().toISOString();
@@ -239,6 +267,7 @@ function prepararDatosWord(datos) {
       totalLetras: numeroALetras(total),
       inicial: inicial,
       inicialFmt: cop(inicial),
+      inicialDetalle: inicialDetalle,
       fechaInicial: fechaCorta(fecha),
       ncuotas: n,
       valorCuota: valorCuota,

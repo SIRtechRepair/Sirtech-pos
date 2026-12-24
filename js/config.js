@@ -46,7 +46,8 @@ const METODOS = [
   { k: "nequi",       n: "Nequi",       c: "#2563eb" },
   { k: "transferencia", n: "Transferencia", c: "#7c3aed" },
   { k: "tarjeta",     n: "Tarjeta",     c: "#b45309" },
-  { k: "otro",        n: "Otro",        c: "#6b7280" }
+  { k: "otro",        n: "Otro",        c: "#6b7280" },
+  { k: "permuta",     n: "Equipo en parte de pago", c: "#0f766e" }
 ];
 
 /* Métodos disponibles al registrar un pago. "Mixto" se divide en varios

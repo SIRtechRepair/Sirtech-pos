@@ -88,6 +88,68 @@ function setDeQuien(id, valor) {
   sel.value = val;
 }
 
+/* Para equipos de inventario: Sneider pertenece a Sneider; Sociedad se
+   reparte entre Gamboa y Ambos. */
+function opcionesDeQuienUnidad(origen, actual) {
+  var o = deQuienNorm(origen);
+  var val = deQuienNorm(actual);
+  if (o === "SNEIDER") return [{ k: "SNEIDER", n: "Sneider" }];
+  var opts = [
+    { k: "GAMBOA", n: "Gamboa" },
+    { k: "AMBOS", n: "Ambos" }
+  ];
+  if (val && val !== "SNEIDER" && !opts.some(function (x) { return x.k === val; })) {
+    opts.push({ k: val, n: String(actual || val).trim() });
+  }
+  return opts;
+}
+
+function htmlSelectDeQuienUnidad(id, origen, actual) {
+  var opts = opcionesDeQuienUnidad(origen, actual);
+  var val = deQuienNorm(actual);
+  if (!opts.some(function (o) { return o.k === val; })) val = opts[0].k;
+  return '<select id="' + id + '">' +
+    opts.map(function (o) {
+      return '<option value="' + esc(o.k) + '"' + (o.k === val ? " selected" : "") + ">" + esc(o.n) + "</option>";
+    }).join("") + "</select>";
+}
+
+function aplicarOrigenUnidad(prefix, forzar) {
+  var o = $("#" + prefix + "-origen");
+  var d = $("#" + prefix + "-dequien");
+  if (!o || !d) return;
+  var origen = o.value === "SOCIEDAD" ? "SOCIEDAD" : "SNEIDER";
+  var opts = opcionesDeQuienUnidad(origen, forzar ? "" : d.value);
+  d.innerHTML = opts.map(function (x) {
+    return '<option value="' + esc(x.k) + '">' + esc(x.n) + "</option>";
+  }).join("");
+  if (origen === "SNEIDER") {
+    d.value = "SNEIDER";
+    d.disabled = true;
+  } else {
+    d.disabled = false;
+    if (!opts.some(function (x) { return x.k === d.value; })) d.value = opts[0].k;
+  }
+}
+
+function conectarOrigenUnidad(prefix) {
+  var o = $("#" + prefix + "-origen");
+  if (!o) return;
+  o.addEventListener("change", function () { aplicarOrigenUnidad(prefix, true); });
+  aplicarOrigenUnidad(prefix, false);
+}
+
+function setOrigenUnidad(prefix, origen, actual) {
+  var o = $("#" + prefix + "-origen");
+  var d = $("#" + prefix + "-dequien");
+  if (!o || !d) return;
+  o.value = deQuienNorm(origen) === "SOCIEDAD" ? "SOCIEDAD" : "SNEIDER";
+  aplicarOrigenUnidad(prefix, false);
+  var opts = opcionesDeQuienUnidad(o.value, actual);
+  var val = deQuienNorm(actual);
+  d.value = opts.some(function (x) { return x.k === val; }) ? val : opts[0].k;
+}
+
 function esComisionGamboa(origen, deQuien) {
   return String(origen || "").toUpperCase() === "SOCIEDAD" && deQuienNorm(deQuien) === "GAMBOA";
 }
@@ -166,13 +228,14 @@ function leerGastos(form) {
   }).filter(function (g) { return !!g.descripcion; });
 }
 
-function actualizarResumenGastos(form) {
+function actualizarResumenGastos(form, costoScope) {
   var total = leerGastos(form).reduce(function (s, g) { return s + g.valor; }, 0);
   var tg = $("[data-gastos-total]", form);
   if (tg) tg.textContent = cop(total);
 
-  var costo = $("[data-costo]", form);
-  var ct = $("[data-costo-total]", form);
+  var scope = costoScope || form;
+  var costo = $("[data-costo]", scope);
+  var ct = $("[data-costo-total]", form) || $("[data-costo-total]", scope);
   if (ct) ct.textContent = cop(numCampo(costo) + total);
 }
 
@@ -181,23 +244,75 @@ function totalGastosForm(form) {
 }
 
 /* Reemplaza la lista de gastos de un formulario (al cambiar de equipo). */
-function cargarGastosForm(form, lista) {
+function cargarGastosForm(form, lista, costoScope) {
   var cont = $("[data-gastos]", form);
   if (!cont) return;
   cont.innerHTML = "";
   (lista && lista.length ? lista : [{}]).forEach(function (g) {
     cont.insertAdjacentHTML("beforeend", htmlFilaGasto(g));
   });
-  actualizarResumenGastos(form);
+  actualizarResumenGastos(form, costoScope);
 }
 
-function conectarGastosForm(form, lista) {
+/* Campos del equipo recibido en parte de pago (mismo esquema del inventario). */
+function htmlCamposEquipoPermuta() {
+  return '<div class="grid-2-in">' +
+      '<div><label class="lb">IMEI 1 *</label><input id="ev-perm-imei1" placeholder="Obligatorio"></div>' +
+      '<div><label class="lb">IMEI 2</label><input id="ev-perm-imei2" placeholder="Opcional"></div>' +
+      '<div><label class="lb">Serial / S/N</label><input id="ev-perm-serial" placeholder="Opcional"></div>' +
+      '<div><label class="lb">Modelo *</label><input id="ev-perm-modelo" placeholder="iPhone 13"></div>' +
+      '<div><label class="lb">CPU</label><input id="ev-perm-cpu" placeholder="Opcional"></div>' +
+      '<div><label class="lb">RAM</label><input id="ev-perm-ram" placeholder="4GB"></div>' +
+      '<div><label class="lb">Almacenamiento</label><input id="ev-perm-almac" placeholder="128GB"></div>' +
+      '<div><label class="lb">Color</label><input id="ev-perm-color" placeholder="Opcional"></div>' +
+      '<div><label class="lb">Proveedor</label><input id="ev-perm-vendor" placeholder="Nombre del vendedor"></div>' +
+      '<div><label class="lb">Contacto proveedor</label><input id="ev-perm-vendor-contact" placeholder="Teléfono"></div>' +
+      '<div><label class="lb">Costo (valor reconocido)</label><input id="ev-perm-costo" data-costo type="number" step="any" min="0" value="0"></div>' +
+      '<div><label class="lb">Precio esperado</label><input id="ev-perm-precio" type="number" step="any" min="0" value="0"></div>' +
+      '<div><label class="lb">Estado</label><select id="ev-perm-estado">' + eqEstadoOpcionesUnidad("disponible", false) + "</select></div>" +
+      '<div><label class="lb">Origen</label><select id="ev-perm-origen"><option value="SNEIDER">Sneider</option><option value="SOCIEDAD">Sociedad</option></select></div>' +
+      '<div><label class="lb">De quién es</label>' + htmlSelectDeQuienUnidad("ev-perm-dequien", "SNEIDER", "SNEIDER") + "</div>" +
+    "</div>" +
+    '<p class="mini-nota">El campo Costo es el valor que se reconoce al cliente por este equipo. Los gastos son costos adicionales del equipo en el inventario.</p>' +
+    '<div class="gastos-caja">' +
+      '<div class="gastos-head"><label class="lb">Gastos del equipo recibido</label>' +
+        '<button type="button" class="btn-ghost btn-sm" data-add-gasto><i class="ti ti-plus"></i> Agregar gasto</button></div>' +
+      '<div class="gastos-lista" data-gastos></div>' +
+      '<div class="gastos-total mini">Total gastos: <b data-gastos-total>$0</b></div>' +
+    "</div>" +
+    '<div class="gastos-total mini">Costo total (costo + gastos): <b data-costo-total>$0</b></div>' +
+    '<label class="lb">Notas</label><input id="ev-perm-notas" placeholder="Opcional">';
+}
+
+function leerEquipoPermuta() {
+  var p = "ev-perm-";
+  return {
+    imei_1: $("#" + p + "imei1").value.trim(),
+    imei_2: $("#" + p + "imei2").value.trim(),
+    serial_number: $("#" + p + "serial").value.trim(),
+    modelo: $("#" + p + "modelo").value.trim(),
+    cpu: $("#" + p + "cpu").value.trim(),
+    ram: $("#" + p + "ram").value.trim(),
+    almacenamiento: $("#" + p + "almac").value.trim(),
+    color: $("#" + p + "color").value.trim(),
+    costo: numCampo($("#" + p + "costo")),
+    precio_sugerido: numCampo($("#" + p + "precio")),
+    estado: $("#" + p + "estado").value,
+    origen: $("#" + p + "origen").value,
+    de_quien_es: $("#" + p + "dequien").value,
+    vendor_name: $("#" + p + "vendor").value.trim(),
+    vendor_contact: $("#" + p + "vendor-contact").value.trim(),
+    notas: $("#" + p + "notas").value.trim()
+  };
+}
+
+function conectarGastosForm(form, lista, costoScope) {
   var cont = $("[data-gastos]", form);
   if (!cont) return;
 
   function agregar(g) {
     cont.insertAdjacentHTML("beforeend", htmlFilaGasto(g));
-    actualizarResumenGastos(form);
+    actualizarResumenGastos(form, costoScope);
   }
 
   (lista && lista.length ? lista : [{}]).forEach(agregar);
@@ -215,13 +330,13 @@ function conectarGastosForm(form, lista) {
       var row = quitar.closest("[data-gasto]");
       if (row) row.remove();
       if (!$$("[data-gasto]", form).length) agregar({});
-      actualizarResumenGastos(form);
+      actualizarResumenGastos(form, costoScope);
     }
   });
 
   form.addEventListener("input", function (e) {
     if (e.target.classList.contains("gasto-valor") || e.target.hasAttribute("data-costo")) {
-      actualizarResumenGastos(form);
+      actualizarResumenGastos(form, costoScope);
     }
   });
 }
@@ -707,7 +822,7 @@ function modalNuevoEquipo() {
         '<div><label class="lb">Precio esperado</label><input id="en-precio" type="number" value="0"></div>' +
         '<div><label class="lb">Estado</label><select id="en-estado">' + eqEstadoOpcionesUnidad("disponible", false) + "</select></div>" +
         '<div><label class="lb">Origen</label><select id="en-origen"><option value="SNEIDER">Sneider</option><option value="SOCIEDAD">Sociedad</option></select></div>' +
-        '<div><label class="lb">De quién es</label>' + selectDeQuien("en-dequien", "SNEIDER") + '</div>' +
+        '<div><label class="lb">De quién es</label>' + htmlSelectDeQuienUnidad("en-dequien", "SNEIDER", "SNEIDER") + '</div>' +
       "</div>" +
       '<p class="mini-nota">El estado de los equipos vendidos se calcula automáticamente: contado o pagado = Vendido; con saldo pendiente = Por pagar.</p>' +
       '<div class="gastos-caja">' +
@@ -723,6 +838,7 @@ function modalNuevoEquipo() {
     "</form>", "ancho"
   );
   var form = $("#form-eq-nuevo");
+  conectarOrigenUnidad("en");
   conectarGastosForm(form, []);
   actualizarResumenGastos(form);
 
@@ -805,13 +921,15 @@ async function modalVentaEq() {
         '<div><label class="lb">Origen</label><select id="ev-origen"><option value="SNEIDER">Sneider</option><option value="SOCIEDAD">Sociedad</option></select></div>' +
         '<div><label class="lb">De quién es</label>' + selectDeQuien("ev-dequien", "SNEIDER") + '</div>' +
       "</div>" +
-      '<div class="gastos-caja">' +
-        '<div class="gastos-head"><label class="lb">Gastos del equipo</label>' +
-          '<button type="button" class="btn-ghost btn-sm" data-add-gasto><i class="ti ti-plus"></i> Agregar gasto</button></div>' +
-        '<div class="gastos-lista" data-gastos></div>' +
-        '<div class="gastos-total mini">Total gastos: <b data-gastos-total>$0</b></div>' +
+      '<div id="ev-gastos-venta">' +
+        '<div class="gastos-caja">' +
+          '<div class="gastos-head"><label class="lb">Gastos del equipo</label>' +
+            '<button type="button" class="btn-ghost btn-sm" data-add-gasto><i class="ti ti-plus"></i> Agregar gasto</button></div>' +
+          '<div class="gastos-lista" data-gastos></div>' +
+          '<div class="gastos-total mini">Total gastos: <b data-gastos-total>$0</b></div>' +
+        "</div>" +
+        '<div class="gastos-total mini">Costo total (costo + gastos): <b data-costo-total>$0</b></div>' +
       "</div>" +
-      '<div class="gastos-total mini">Costo total (costo + gastos): <b data-costo-total>$0</b></div>' +
       '<div class="box-head" style="margin-top:14px"><h3>Accesorios incluidos</h3>' +
         '<button type="button" class="btn-ghost btn-sm" id="ev-add-acc"><i class="ti ti-plus"></i> Agregar</button></div>' +
       '<p class="mini-nota">Se descuentan del inventario de accesorios. En equipos de Sneider se carga el costo FIFO; en Sociedad escribes el valor que el negocio de equipos le paga al de accesorios.</p>' +
@@ -821,10 +939,20 @@ async function modalVentaEq() {
       '<div id="ev-acc-dl-wrap"></div>' +
       '<div id="ev-financiacion" class="box oculto" style="margin-top:12px;margin-bottom:0">' +
         '<div class="grid-2-in">' +
-          '<div><label class="lb">Cuota inicial</label><input id="ev-inicial" type="number" value="0"></div>' +
+          '<div id="ev-inicial-wrap"><label class="lb">Cuota inicial en efectivo</label><input id="ev-inicial" type="number" value="0"></div>' +
+          '<div><label class="lb">Forma de pago inicial</label><select id="ev-forma-inicial">' +
+            '<option value="efectivo">Solo efectivo</option>' +
+            '<option value="equipo">Solo equipo en parte de pago</option>' +
+            '<option value="mixto">Efectivo + equipo en parte de pago</option>' +
+          "</select></div>" +
           '<div><label class="lb">Número de cuotas</label><input id="ev-ncuotas" type="number" value="0"></div>' +
           '<div><label class="lb">Fecha de la cuota 1</label><input id="ev-primer-pago" type="date" value=""></div>' +
           '<div><label class="lb">Cuota mensual (calculada)</label><input id="ev-vcuota" type="number" readonly></div>' +
+        "</div>" +
+        '<div class="res-linea mini"><span>Cuota inicial total</span><b id="ev-inicial-total">$0</b></div>' +
+        '<div id="ev-permuta" class="box oculto" style="margin-top:12px;margin-bottom:0">' +
+          "<h3>Equipo recibido en parte de pago</h3>" +
+          htmlCamposEquipoPermuta() +
         "</div>" +
         '<div class="sep"></div>' +
         '<div class="res-linea mini"><span>Monto a financiar</span><b id="ev-fin-monto">$0</b></div>' +
@@ -843,8 +971,15 @@ async function modalVentaEq() {
   );
 
   var form = $("#form-eq-venta");
-  conectarGastosForm(form, []);
-  actualizarResumenGastos(form);
+  var ventaGastosBox = $("#ev-gastos-venta");
+  var permBox = $("#ev-permuta");
+  conectarGastosForm(ventaGastosBox, [], form);
+  actualizarResumenGastos(ventaGastosBox, form);
+  conectarOrigenUnidad("ev-perm");
+  conectarGastosForm(permBox, []);
+  actualizarResumenGastos(permBox);
+  permBox.addEventListener("click", function (e) { e.stopPropagation(); });
+  permBox.addEventListener("input", function (e) { e.stopPropagation(); });
 
   function eqAccDatalist() {
     return '<datalist id="ev-acc-dl">' + (accesoriosStock || []).map(function (p) {
@@ -983,14 +1118,25 @@ async function modalVentaEq() {
 
   function financiacion() {
     var contado = Math.round(num($("#ev-total").value));
-    var inicial = Math.round(num($("#ev-inicial").value));
+    var tipo = $("#ev-tipo").value;
+    var formaInicial = tipo === "cuotas" && $("#ev-forma-inicial")
+      ? $("#ev-forma-inicial").value : "efectivo";
+    var inicialEfectivo = 0;
+    var inicialEquipo = 0;
+    if (tipo === "cuotas") {
+      inicialEfectivo = formaInicial === "equipo" ? 0 : Math.round(num($("#ev-inicial").value));
+      inicialEquipo = (formaInicial === "equipo" || formaInicial === "mixto")
+        ? Math.round(numCampo($("#ev-perm-costo"))) : 0;
+    } else {
+      inicialEfectivo = contado;
+    }
+    var inicialTotal = tipo === "cuotas" ? inicialEfectivo + inicialEquipo : contado;
     var n = Math.max(0, Math.round(num($("#ev-ncuotas").value)));
-    var monto = Math.max(contado - inicial, 0);
+    var monto = Math.max(contado - inicialTotal, 0);
     var interes = Math.round(monto * 0.70 * (n / 12));
     var totalCobrar = contado + interes;
-    var saldoFin = Math.max(totalCobrar - inicial, 0);
+    var saldoFin = Math.max(totalCobrar - inicialTotal, 0);
     var base = n > 0 ? Math.round(saldoFin / n) : 0;
-    var tipo = $("#ev-tipo").value;
     var totalReg = tipo === "cuotas" ? totalCobrar : contado;
     var fecha1 = $("#ev-primer-pago") ? $("#ev-primer-pago").value : "";
     var origen = $("#ev-origen").value;
@@ -1005,18 +1151,19 @@ async function modalVentaEq() {
     $("#ev-fin-interes").textContent = cop(interes);
     $("#ev-fin-total").textContent = cop(totalCobrar);
     $("#ev-total-reg").textContent = cop(totalReg);
+    if ($("#ev-inicial-total")) $("#ev-inicial-total").textContent = cop(inicialTotal);
 
     var accesorios = eqAccTransferencia();
     if ($("#ev-acc-total")) $("#ev-acc-total").textContent = cop(accesorios);
 
-    var pagadoInicial = tipo === "cuotas" ? inicial : contado;
+    var pagadoInicial = tipo === "cuotas" ? inicialTotal : contado;
     var estadoEquipo = (totalReg - pagadoInicial) > 0.5 ? "por_pagar" : "vendido";
     if ($("#ev-estado-reg")) {
       $("#ev-estado-reg").textContent = estadoEquipo === "por_pagar" ? "Por pagar" : "Vendido";
       $("#ev-estado-reg").className = estadoEquipo === "por_pagar" ? "rojo" : "verde";
     }
 
-    var g = totalReg - num($("#ev-costo").value) - comision - num($("#ev-envio").value) - totalGastosForm(form) - accesorios;
+    var g = totalReg - num($("#ev-costo").value) - comision - num($("#ev-envio").value) - totalGastosForm(ventaGastosBox) - accesorios;
     $("#ev-ganancia").textContent = cop(g);
     $("#ev-ganancia").className = g < 0 ? "rojo" : "verde";
 
@@ -1042,7 +1189,9 @@ async function modalVentaEq() {
     }
 
     return {
-      contado: contado, inicial: inicial, n: n, monto: monto,
+      contado: contado, inicial: inicialTotal, inicialTotal: inicialTotal,
+      inicialEfectivo: inicialEfectivo, inicialEquipo: inicialEquipo,
+      formaInicial: formaInicial, n: n, monto: monto,
       interes: interes, totalCobrar: totalCobrar, saldoFin: saldoFin,
       base: base, totalReg: totalReg, fecha1: fecha1, comision: comision,
       estadoEquipo: estadoEquipo
@@ -1060,6 +1209,31 @@ async function modalVentaEq() {
     }
   }
 
+  var permutaInicializada = false;
+
+  function inicializarPermuta() {
+    if (permutaInicializada) return;
+    var sel = $("#ev-unidad") ? $("#ev-unidad").value : "";
+    var u = unidades.find(function (x) { return String(x.id) === String(sel); });
+    var origen = u ? (u.origen || "SNEIDER") : ($("#ev-origen").value || "SNEIDER");
+    var dueno = u ? (u.de_quien_es || "SNEIDER") : ($("#ev-dequien").value || "SNEIDER");
+    setOrigenUnidad("ev-perm", origen, dueno);
+    permutaInicializada = true;
+  }
+
+  function actualizarFormaInicial() {
+    var cuotas = $("#ev-tipo").value === "cuotas";
+    var forma = $("#ev-forma-inicial") ? $("#ev-forma-inicial").value : "efectivo";
+    var incluyeEquipo = cuotas && (forma === "equipo" || forma === "mixto");
+    var soloEquipo = cuotas && forma === "equipo";
+    if ($("#ev-inicial-wrap")) $("#ev-inicial-wrap").classList.toggle("oculto", soloEquipo);
+    $("#ev-inicial").disabled = soloEquipo;
+    if (soloEquipo) $("#ev-inicial").value = 0;
+    permBox.classList.toggle("oculto", !incluyeEquipo);
+    if (incluyeEquipo) inicializarPermuta();
+    financiacion();
+  }
+
   function toggleFinanciacion() {
     var cuotas = $("#ev-tipo").value === "cuotas";
     $("#ev-financiacion").classList.toggle("oculto", !cuotas);
@@ -1067,10 +1241,11 @@ async function modalVentaEq() {
       $("#ev-inicial").value = 0;
       $("#ev-ncuotas").value = 0;
     }
-    financiacion();
+    actualizarFormaInicial();
   }
 
   $("#ev-tipo").addEventListener("change", toggleFinanciacion);
+  $("#ev-forma-inicial").addEventListener("change", actualizarFormaInicial);
   $("#ev-origen").addEventListener("change", function () {
     aplicarReglaVenta();
     eqAccModoOrigen();
@@ -1085,6 +1260,10 @@ async function modalVentaEq() {
   });
   form.addEventListener("click", function (e) {
     if (e.target.closest("[data-add-gasto], [data-quitar-gasto]")) financiacion();
+  });
+  $("#ev-perm-costo").addEventListener("input", financiacion);
+  $("#ev-costo").addEventListener("input", function () {
+    actualizarResumenGastos(ventaGastosBox, form);
   });
   aplicarReglaVenta();
   toggleFinanciacion();
@@ -1102,7 +1281,7 @@ async function modalVentaEq() {
       $("#ev-total").value = 0;
       $("#ev-origen").value = "SNEIDER";
       setDeQuien("ev-dequien", "SNEIDER");
-      cargarGastosForm(form, []);
+      cargarGastosForm(ventaGastosBox, [], form);
       aplicarReglaVenta();
       eqAccModoOrigen();
       eqAccPintarTotales();
@@ -1117,7 +1296,7 @@ async function modalVentaEq() {
     $("#ev-total").value = Number(u.precio_sugerido || 0);
     $("#ev-origen").value = u.origen || "SNEIDER";
     setDeQuien("ev-dequien", u.de_quien_es || "SNEIDER");
-    cargarGastosForm(form, gastosDeUnidad(u));
+    cargarGastosForm(ventaGastosBox, gastosDeUnidad(u), form);
     aplicarReglaVenta();
     eqAccModoOrigen();
     eqAccPintarTotales();
@@ -1165,23 +1344,59 @@ async function modalVentaEq() {
       var tipo = $("#ev-tipo").value;
       var fin = financiacion();
       if (fin.contado < 0) throw new Error("El precio de contado no puede ser negativo.");
+      var formaInicial = tipo === "cuotas" ? fin.formaInicial : "efectivo";
+      var inicialEfectivo = tipo === "cuotas" ? fin.inicialEfectivo : fin.contado;
+      var inicialEquipo = tipo === "cuotas" ? fin.inicialEquipo : 0;
+      var inicial = inicialEfectivo + inicialEquipo;
+      if (inicialEfectivo < 0 || inicialEquipo < 0) throw new Error("La cuota inicial no puede ser negativa.");
       if (tipo === "cuotas") {
         if (fin.n <= 0) throw new Error("Escribe el número de cuotas.");
         if (!fin.fecha1) throw new Error("Selecciona la fecha de la cuota 1.");
-        if (fin.inicial < 0 || fin.inicial >= fin.contado) throw new Error("La cuota inicial debe ser menor al precio de contado.");
+        if (fin.inicialTotal < 0 || fin.inicialTotal >= fin.contado) throw new Error("La cuota inicial debe ser menor al precio de contado.");
         if (fin.base <= 0) throw new Error("La cuota mensual debe ser mayor a 0.");
       }
       if (tipo === "contado" && fin.contado === 0) {
         if (!confirm("El precio de contado es $0. ¿Registrar la venta como pago en especie o compensación de honorarios?")) return;
       }
 
+      var permUnidad = null;
+      var permGastos = [];
+      var permPayload = null;
+      if (formaInicial === "equipo" || formaInicial === "mixto") {
+        permUnidad = leerEquipoPermuta();
+        if (!permUnidad.imei_1) throw new Error("Escribe el IMEI 1 del equipo recibido en parte de pago.");
+        if (!permUnidad.modelo) throw new Error("Escribe el modelo del equipo recibido en parte de pago.");
+        if (!(inicialEquipo > 0)) throw new Error("Escribe el valor reconocido del equipo recibido en parte de pago.");
+        if (formaInicial === "mixto" && !(inicialEfectivo > 0)) {
+          throw new Error("Escribe la parte en efectivo de la cuota inicial.");
+        }
+        permUnidad.costo = inicialEquipo;
+        permGastos = leerGastos(permBox);
+        if (permGastos.some(function (g) { return Number(g.valor || 0) < 0; })) {
+          throw new Error("Los gastos del equipo recibido no pueden ser negativos.");
+        }
+        permPayload = { unidad: permUnidad, gastos: permGastos };
+      }
+
+      var detalleInicial = {
+        forma: formaInicial,
+        efectivo: inicialEfectivo,
+        equipo_valor: inicialEquipo,
+        equipo_modelo: permUnidad ? permUnidad.modelo : "",
+        equipo_imei: permUnidad ? permUnidad.imei_1 : "",
+        equipo_descripcion: permUnidad
+          ? (permUnidad.modelo + (permUnidad.imei_1 ? " · IMEI " + permUnidad.imei_1 : ""))
+          : "",
+        equipo_origen: permUnidad ? permUnidad.origen : "",
+        equipo_de_quien: permUnidad ? permUnidad.de_quien_es : ""
+      };
+
       var totalReg = fin.totalReg;
-      var inicial = tipo === "cuotas" ? fin.inicial : fin.contado;
       var ncuotas = tipo === "cuotas" ? fin.n : 0;
       var vcuota = tipo === "cuotas" ? fin.base : 0;
       var primerPago = tipo === "cuotas" ? fin.fecha1 : null;
       var diaLimite = primerPago ? Number(primerPago.slice(8, 10)) : 5;
-      var gastosDetalle = leerGastos(form);
+      var gastosDetalle = leerGastos(ventaGastosBox);
       var gastosVenta = gastosDetalle.reduce(function (s, g) { return s + Number(g.valor || 0); }, 0);
       if (gastosDetalle.some(function (g) { return Number(g.valor || 0) < 0; })) {
         throw new Error("Los gastos no pueden ser negativos.");
@@ -1204,6 +1419,8 @@ async function modalVentaEq() {
         envio: num($("#ev-envio").value),
         gastos: gastosVenta,
         inicial: inicial,
+        inicial_detalle: detalleInicial,
+        permuta: permPayload,
         numero_cuotas: ncuotas,
         valor_cuota: vcuota,
         primer_pago: primerPago,
@@ -1221,13 +1438,27 @@ async function modalVentaEq() {
 
       var agregados = eqAccLeer();
 
-      var pagos = inicial > 0 ? [{
-        monto: inicial,
-        metodo: $("#ev-metodo").value,
-        tipo: "inicial",
-        fecha: venta.fecha,
-        nota: tipo === "cuotas" ? "Cuota inicial" : "Contado"
-      }] : [];
+      var pagos = [];
+      if (inicialEfectivo > 0) {
+        pagos.push({
+          monto: inicialEfectivo,
+          metodo: $("#ev-metodo").value,
+          tipo: "inicial",
+          fecha: venta.fecha,
+          nota: tipo === "cuotas"
+            ? (formaInicial === "efectivo" ? "Cuota inicial" : "Cuota inicial en efectivo")
+            : "Contado"
+        });
+      }
+      if (inicialEquipo > 0) {
+        pagos.push({
+          monto: inicialEquipo,
+          metodo: "permuta",
+          tipo: "inicial",
+          fecha: venta.fecha,
+          nota: "Equipo en parte de pago: " + detalleInicial.equipo_descripcion
+        });
+      }
 
       var unidadSel = unidades.find(function (x) {
         return String(x.id) === String(venta.unidad_id);
@@ -1334,6 +1565,7 @@ function modalDatosContratoEq(ctx) {
     '<div class="box" style="margin-bottom:12px">' +
       '<div class="res-linea mini"><span>Total</span><b>' + cop(v.total) + "</b></div>" +
       '<div class="res-linea mini"><span>Cuota inicial</span><b>' + cop(v.inicial) + "</b></div>" +
+      '<p class="mini-nota" style="margin:4px 0 8px">' + esc(detalleInicialTexto(v.inicial_detalle, v.inicial)) + "</p>" +
       '<div class="res-linea mini"><span>Cuotas</span><b>' + (v.numero_cuotas || 0) + " de " + cop(v.valor_cuota) + "</b></div>" +
       '<div class="res-linea mini"><span>Primer vencimiento</span><b>' + (v.primer_pago ? fdate(v.primer_pago) : "—") + "</b></div>" +
       '<p class="mini-nota">El número de contrato se asigna al registrar la venta. El Word se descarga automáticamente.</p>' +
@@ -1453,6 +1685,7 @@ async function modalDetalleEq(v) {
       '<div class="datos" style="margin-top:10px">' +
         filaDato("Fecha de venta", fdate(v.fecha)) +
         filaDato("Estado del equipo", estadoUnidadInfo(v.estado_equipo).n) +
+        filaDato("Cuota inicial", cop(v.inicial || 0) + " · " + detalleInicialTexto(v.inicial_detalle, v.inicial)) +
         filaDato("Costo", cop(v.costo || 0)) +
         filaDato("Gastos", cop(v.gastos || 0)) +
         filaDato("Envío", cop(v.envio || 0)) +
@@ -1600,7 +1833,7 @@ function modalEditarVentaEq(v) {
         '<div class="gastos-total mini">Total gastos: <b data-gastos-total>$0</b></div>' +
       "</div>" +
       '<div class="gastos-total mini">Costo total (costo + gastos): <b data-costo-total>$0</b></div>' +
-      '<p class="mini-nota">' + (tieneAgregados ? "Esta venta tiene accesorios incluidos: el origen y el propietario no se pueden cambiar. " : "") + "El plan de cuotas no se modifica desde aquí: usa las acciones de cada cuota en el detalle. Para cambiar el total, elimina y vuelve a crear la venta. El estado del equipo se actualiza automáticamente según los pagos.</p>" +
+      '<p class="mini-nota">' + esc(detalleInicialTexto(v.inicial_detalle, v.inicial)) + ". " + (tieneAgregados ? "Esta venta tiene accesorios incluidos: el origen y el propietario no se pueden cambiar. " : "") + "El plan de cuotas no se modifica desde aquí: usa las acciones de cada cuota en el detalle. Para cambiar el total, elimina y vuelve a crear la venta. El estado del equipo se actualiza automáticamente según los pagos.</p>" +
       '<label class="lb">Notas</label><input id="ve-notas" value="' + esc(v.notas || "") + '">' +
       '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
         '<button type="submit" class="btn"><i class="ti ti-device-floppy"></i> Guardar</button></div>' +

@@ -26,6 +26,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Órdenes canceladas antiguas en $0 y abonos devueltos — requiere `sql/31_canceladas_cero.sql`
 - ✅ Módulo de equipos para repuestos, venta de piezas y uso de piezas en reparaciones — requiere `sql/32_repuestos_donantes.sql`
 - ✅ Estado automático de equipos (`vendido` / `por_pagar`) y gastos editables en la venta — requiere `sql/36_estado_equipos_gastos_venta.sql`
+- ✅ Equipo recibido en parte de pago como cuota inicial, con registro automático en inventario y detalle en contrato — requiere `sql/37_permuta_equipo.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -69,6 +70,7 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 24 | `sql/31_canceladas_cero.sql` | Deja las órdenes canceladas antiguas en $0 y registra la devolución de sus abonos |
 | 25 | `sql/32_repuestos_donantes.sql` | Equipos para repuestos, piezas, ventas externas y uso interno en reparaciones |
 | 26 | `sql/36_estado_equipos_gastos_venta.sql` | Estados automáticos de equipos (`vendido` / `por_pagar`) y desglose de gastos de la venta |
+| 27 | `sql/37_permuta_equipo.sql` | Equipo recibido en parte de pago: pago inicial, inventario automático y detalle en contrato |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
