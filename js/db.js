@@ -228,7 +228,13 @@ async function obtenerOrden(id) {
     }
   } catch (e) { /* columnas pendientes de crear */ }
 
-  const [items, pagos, historial, garantias, cierre, devoluciones, gastos] = await Promise.all([
+  try {
+    const extra = await db(sb.from("ordenes")
+      .select("tipo_equipo").eq("id", id).single());
+    if (extra) orden.tipo_equipo = extra.tipo_equipo;
+  } catch (e) { /* sql/38 pendiente de ejecutar */ }
+
+  const [items, pagos, historial, garantias, cierre, devoluciones, gastos, auditoria] = await Promise.all([
     db(sb.from("orden_items").select("*").eq("orden_id", id).order("id")),
     db(sb.from("pagos").select("*").eq("orden_id", id).order("fecha")),
     db(sb.from("historial_estados").select("*").eq("orden_id", id).order("creado_en")),
@@ -238,6 +244,8 @@ async function obtenerOrden(id) {
     db(sb.from("orden_devoluciones").select("*").eq("orden_id", id).order("fecha"))
       .catch(function () { return []; }),
     db(sb.from("orden_gastos").select("*").eq("orden_id", id).order("id"))
+      .catch(function () { return []; }),
+    db(sb.from("orden_auditoria").select("*").eq("orden_id", id).order("creado_en", { ascending: false }))
       .catch(function () { return []; })
   ]);
 
@@ -261,7 +269,7 @@ async function obtenerOrden(id) {
   return {
     orden: orden, items: items, pagos: pagos, historial: historial,
     garantias: garantias, cierre: cierre, devoluciones: devoluciones,
-    gastos: gastos || []
+    gastos: gastos || [], auditoria: auditoria || []
   };
 }
 
@@ -300,6 +308,7 @@ async function crearOrden(cab, items, pago, gastos) {
   const fila = {
     cliente_id: clienteId,
     equipo: (cab.equipo || "").trim() || "Equipo",
+    tipo_equipo: (cab.tipo_equipo || "").trim() || null,
     marca: (cab.marca || "").trim() || null,
     modelo: (cab.modelo || "").trim() || null,
     imei: (cab.imei || "").trim() || null,
@@ -330,11 +339,21 @@ async function crearOrden(cab, items, pago, gastos) {
   try {
     orden = await db(sb.from("ordenes").insert(fila).select().single());
   } catch (e) {
+    if (/tipo_equipo/i.test(errorDe(e))) {
+      throw new Error("Falta ejecutar sql/38_ordenes_tipo_equipo_auditoria.sql en Supabase.");
+    }
     // Si sql/26 todavía no se ejecutó, no bloquear la creación de la orden.
     if (/clave_(tipo|valor)|schema cache|column .* does not exist/i.test(errorDe(e))) {
       delete fila.clave_tipo;
       delete fila.clave_valor;
-      orden = await db(sb.from("ordenes").insert(fila).select().single());
+      try {
+        orden = await db(sb.from("ordenes").insert(fila).select().single());
+      } catch (e2) {
+        if (/tipo_equipo/i.test(errorDe(e2))) {
+          throw new Error("Falta ejecutar sql/38_ordenes_tipo_equipo_auditoria.sql en Supabase.");
+        }
+        throw e2;
+      }
       orden.clave_guardada = false;
     } else {
       throw e;
@@ -402,7 +421,7 @@ async function crearOrden(cab, items, pago, gastos) {
 }
 
 async function actualizarOrden(id, campos) {
-  const permitidos = ["equipo", "marca", "modelo", "imei", "color", "falla", "diagnostico",
+  const permitidos = ["equipo", "tipo_equipo", "marca", "modelo", "imei", "color", "falla", "diagnostico",
     "tecnico", "pago_tecnico", "estado", "prioridad", "descuento",
     "garantia_dias", "fecha_prometida", "notas", "cliente_id", "clave_tipo", "clave_valor"];
   const fila = {};
@@ -413,14 +432,24 @@ async function actualizarOrden(id, campos) {
   try {
     return await db(sb.from("ordenes").update(fila).eq("id", id).select().single());
   } catch (e) {
+    if (/tipo_equipo/i.test(errorDe(e))) {
+      throw new Error("Falta ejecutar sql/38_ordenes_tipo_equipo_auditoria.sql en Supabase.");
+    }
     // Si sql/26 todavía no se ejecutó, guardar el resto de la orden.
     const teniaClave = "clave_tipo" in fila || "clave_valor" in fila;
     if (teniaClave && /clave_(tipo|valor)|schema cache|column .* does not exist/i.test(errorDe(e))) {
       delete fila.clave_tipo;
       delete fila.clave_valor;
-      const res = await db(sb.from("ordenes").update(fila).eq("id", id).select().single());
-      res.clave_guardada = false;
-      return res;
+      try {
+        const res = await db(sb.from("ordenes").update(fila).eq("id", id).select().single());
+        res.clave_guardada = false;
+        return res;
+      } catch (e2) {
+        if (/tipo_equipo/i.test(errorDe(e2))) {
+          throw new Error("Falta ejecutar sql/38_ordenes_tipo_equipo_auditoria.sql en Supabase.");
+        }
+        throw e2;
+      }
     }
     throw e;
   }

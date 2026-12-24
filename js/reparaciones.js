@@ -7,9 +7,68 @@ let filtroOrdenes = { texto: "", estados: [], desde: "", hasta: "", mes: "" };
 
 var TECNICOS = ["Sneider", "Felipe", "Dimaria", "Ivan", "Eliu", "Armando"];
 
-function opcionesTecnico(actual) {
+var TIPOS_EQUIPO = [
+  { k: "celular",         n: "Celulares" },
+  { k: "computador",      n: "Computadores" },
+  { k: "tablet",          n: "Tablets" },
+  { k: "consola",         n: "Consolas" },
+  { k: "periferico",      n: "Periféricos" },
+  { k: "servicio_remoto", n: "Servicios remotos" },
+  { k: "generico",        n: "Genérico / Otro" }
+];
+
+var MARCAS_POR_TIPO = {
+  celular: {
+    generica: "Genérico / Otro",
+    marcas: ["Apple", "Samsung", "Xiaomi", "Redmi", "POCO", "Huawei", "Honor", "Motorola",
+      "Realme", "Oppo", "Vivo", "OnePlus", "Sony", "Asus", "Google (Pixel)", "Nokia",
+      "ZTE", "Infinix", "Tecno", "LG", "Lenovo", "Alcatel"]
+  },
+  computador: {
+    generica: "Clon / Genérico / Otro",
+    marcas: ["Apple (MacBook / iMac / Mac mini)", "Lenovo", "HP", "Dell", "Asus", "Acer",
+      "MSI", "Huawei", "Samsung", "Toshiba", "Sony VAIO", "Alienware", "Razer",
+      "Gigabyte", "Microsoft (Surface)"]
+  },
+  tablet: {
+    generica: "Genérico / Otro",
+    marcas: ["Apple (iPad)", "Samsung", "Lenovo", "Xiaomi", "Huawei", "Honor",
+      "Microsoft (Surface)", "Amazon (Fire)", "Motorola", "Nokia", "TCL"]
+  },
+  consola: {
+    generica: "Genérico / Otro",
+    marcas: ["Sony (PlayStation)", "Microsoft (Xbox)", "Nintendo", "Valve (Steam Deck)",
+      "Sega", "Atari", "Asus ROG", "Lenovo Legion"]
+  },
+  periferico: {
+    generica: "Genérico / Otro",
+    marcas: ["Logitech", "Razer", "Corsair", "SteelSeries", "HyperX", "Redragon",
+      "Genius", "Trust", "Microsoft", "Apple", "Samsung", "Sony", "JBL", "Anker", "Ugreen"]
+  },
+  servicio_remoto: {
+    generica: "Genérico / Otro",
+    marcas: ["Remoto / Software", "Windows", "macOS", "Android", "iOS", "Linux"]
+  },
+  generico: {
+    generica: "Genérico / Otro",
+    marcas: []
+  }
+};
+
+function tipoEquipoInfo(k) {
+  var clave = String(k == null ? "" : k).trim();
+  return TIPOS_EQUIPO.find(function (t) { return t.k === clave; }) || null;
+}
+
+function tipoEquipoLabel(k) {
+  var t = tipoEquipoInfo(k);
+  return t ? t.n : String(k == null ? "" : k);
+}
+
+function opcionesTecnico(actual, opciones) {
+  opciones = opciones || {};
   var val = String(actual == null ? "" : actual).trim();
-  var html = '<option value="">Sin asignar</option>';
+  var html = '<option value="">' + esc(opciones.placeholder || "Sin asignar") + "</option>";
   TECNICOS.forEach(function (t) {
     html += '<option value="' + esc(t) + '"' + (t === val ? " selected" : "") + ">" + esc(t) + "</option>";
   });
@@ -17,6 +76,155 @@ function opcionesTecnico(actual) {
     html += '<option value="' + esc(val) + '" selected>' + esc(val) + "</option>";
   }
   return html;
+}
+
+function opcionesTipoEquipo(actual, placeholder) {
+  var val = String(actual == null ? "" : actual).trim();
+  var html = '<option value="">' + esc(placeholder || "Selecciona el tipo de equipo") + "</option>";
+  TIPOS_EQUIPO.forEach(function (t) {
+    html += '<option value="' + t.k + '"' + (t.k === val ? " selected" : "") + ">" + esc(t.n) + "</option>";
+  });
+  return html;
+}
+
+function marcaGenericaDe(tipo) {
+  var cfg = MARCAS_POR_TIPO[tipo];
+  return cfg ? cfg.generica : "Genérico / Otro";
+}
+
+function opcionesMarca(tipo, actual) {
+  var val = String(actual == null ? "" : actual).trim();
+  var cfg = MARCAS_POR_TIPO[tipo];
+  if (!cfg) {
+    if (val) return '<option value="' + esc(val) + '" selected>' + esc(val) + "</option>";
+    return '<option value="">Primero elige el tipo</option>';
+  }
+  var html = '<option value="">Selecciona una marca</option>';
+  var conocida = false;
+  cfg.marcas.forEach(function (m) {
+    if (m === val) conocida = true;
+    html += '<option value="' + esc(m) + '"' + (m === val ? " selected" : "") + ">" + esc(m) + "</option>";
+  });
+  var generica = !!val && val === cfg.generica;
+  if (generica) conocida = true;
+  html += '<option value="__generico__"' + (generica ? " selected" : "") + ">" + esc(cfg.generica) + "</option>";
+  if (val && !conocida) {
+    html += '<option value="' + esc(val) + '" selected>' + esc(val) + "</option>";
+  }
+  return html;
+}
+
+function leerMarcaEstructurada(tipo, select, aclaracion) {
+  if (!select || !select.value) return "";
+  if (select.value === "__generico__") {
+    var txt = aclaracion ? String(aclaracion.value || "").trim() : "";
+    return txt || marcaGenericaDe(tipo);
+  }
+  return select.value;
+}
+
+function nombreEquipoEstructurado(tipo, marca, modelo) {
+  var partes = [marca, modelo].filter(function (x) { return !!String(x == null ? "" : x).trim(); });
+  if (partes.length) return partes.join(" ");
+  return tipoEquipoLabel(tipo) || "Equipo";
+}
+
+function marcarCampoInvalido(el) {
+  if (!el) return;
+  if (el.classList) el.classList.add("campo-invalido");
+  if (el.setAttribute) el.setAttribute("aria-invalid", "true");
+  try { el.focus(); } catch (e) { /* sin foco */ }
+}
+
+function campoObligatorio(el, mensaje) {
+  if (el && String(el.value == null ? "" : el.value).trim()) return true;
+  marcarCampoInvalido(el);
+  throw new Error(mensaje);
+}
+
+function conectarLimpiezaErrores(form) {
+  if (!form) return;
+  function limpiar(e) {
+    var el = e.target;
+    if (!el || !el.classList) return;
+    el.classList.remove("campo-invalido");
+    if (el.removeAttribute) el.removeAttribute("aria-invalid");
+  }
+  form.addEventListener("input", limpiar);
+  form.addEventListener("change", limpiar);
+}
+
+function conectarEquipoCascada(prefijo, opts) {
+  opts = opts || {};
+  var tipoSel = $("#" + prefijo + "-tipo-equipo");
+  var marcaSel = $("#" + prefijo + "-marca");
+  var modeloSel = $("#" + prefijo + "-modelo");
+  var otraWrap = $("#" + prefijo + "-marca-otra-wrap");
+  var otraInput = $("#" + prefijo + "-marca-otra");
+  if (!tipoSel || !marcaSel || !modeloSel) return;
+
+  function actualizarAclaracion() {
+    var mostrar = !marcaSel.disabled && marcaSel.value === "__generico__";
+    if (otraWrap) otraWrap.classList.toggle("oculto", !mostrar);
+    if (!mostrar && otraInput) otraInput.value = "";
+  }
+
+  function actualizarModeloHabilitado() {
+    modeloSel.disabled = !marcaSel.value;
+  }
+
+  marcaSel.innerHTML = opcionesMarca(tipoSel.value, opts.marca || "");
+  marcaSel.disabled = !tipoSel.value;
+  modeloSel.value = opts.modelo || "";
+  actualizarModeloHabilitado();
+  actualizarAclaracion();
+
+  tipoSel.addEventListener("change", function () {
+    marcaSel.innerHTML = opcionesMarca(tipoSel.value, "");
+    marcaSel.disabled = !tipoSel.value;
+    marcaSel.classList.remove("campo-invalido");
+    marcaSel.removeAttribute("aria-invalid");
+    modeloSel.value = "";
+    modeloSel.disabled = true;
+    modeloSel.classList.remove("campo-invalido");
+    modeloSel.removeAttribute("aria-invalid");
+    if (otraInput) otraInput.value = "";
+    if (otraWrap) otraWrap.classList.add("oculto");
+  });
+
+  marcaSel.addEventListener("change", function () {
+    modeloSel.value = "";
+    actualizarModeloHabilitado();
+    actualizarAclaracion();
+    modeloSel.classList.remove("campo-invalido");
+    modeloSel.removeAttribute("aria-invalid");
+  });
+}
+
+function leerEquipoOrden(prefijo, requerido) {
+  var tipoSel = $("#" + prefijo + "-tipo-equipo");
+  var marcaSel = $("#" + prefijo + "-marca");
+  var modeloSel = $("#" + prefijo + "-modelo");
+  var otraInput = $("#" + prefijo + "-marca-otra");
+  var tipo = tipoSel ? tipoSel.value : "";
+
+  if (requerido) {
+    if (!tipo) campoObligatorio(tipoSel, "Selecciona el tipo de equipo.");
+    if (!marcaSel || !marcaSel.value) campoObligatorio(marcaSel, "Selecciona la marca del equipo.");
+    if (!modeloSel || !String(modeloSel.value || "").trim()) campoObligatorio(modeloSel, "Escribe el modelo del equipo.");
+  } else if (tipo) {
+    if (!marcaSel || !marcaSel.value) campoObligatorio(marcaSel, "Selecciona la marca del equipo.");
+    if (!modeloSel || !String(modeloSel.value || "").trim()) campoObligatorio(modeloSel, "Escribe el modelo del equipo.");
+  }
+
+  var marca = leerMarcaEstructurada(tipo, marcaSel, otraInput);
+  var modelo = modeloSel ? String(modeloSel.value || "").trim() : "";
+  return {
+    tipo: tipo || null,
+    marca: marca || null,
+    modelo: modelo || null,
+    equipo: nombreEquipoEstructurado(tipo, marca, modelo)
+  };
 }
 
 function tecnicoPaga(tecnico) {
@@ -466,6 +674,15 @@ async function vistaNueva() {
       '<div><h2>Nueva orden</h2><p class="sub">Registra el equipo que entra al taller</p></div>' +
     "</div>" +
     '<form id="form-orden" class="form-orden" autocomplete="off">' +
+      '<section class="box">' +
+        "<h3><i class=\"ti ti-user-check\"></i> Asignación</h3>" +
+        '<div class="grid-2-in">' +
+          '<div><label class="lb">Técnico asignado *</label><select id="o-tecnico" aria-required="true">' + opcionesTecnico("", { placeholder: "Selecciona un técnico" }) + '</select></div>' +
+          '<div><label class="lb">Prioridad</label>' +
+            '<select id="o-prioridad"><option value="normal">Normal</option><option value="urgente">Urgente</option></select></div>' +
+        "</div>" +
+      "</section>" +
+
       '<div class="grid-2">' +
 
         '<section class="box">' +
@@ -481,10 +698,11 @@ async function vistaNueva() {
         '<section class="box">' +
           "<h3><i class=\"ti ti-device-mobile\"></i> Equipo</h3>" +
           '<div class="grid-2-in">' +
-            '<div><label class="lb">Equipo *</label><input id="o-equipo" placeholder="iPhone 11" required></div>' +
+            '<div><label class="lb">Tipo de equipo *</label><select id="o-tipo-equipo" aria-required="true">' + opcionesTipoEquipo("", "Selecciona el tipo de equipo") + '</select></div>' +
+            '<div><label class="lb">Marca *</label><select id="o-marca" aria-required="true" disabled>' + opcionesMarca("", "") + '</select></div>' +
+            '<div id="o-marca-otra-wrap" class="oculto"><label class="lb">Aclaración de marca (opcional)</label><input id="o-marca-otra" placeholder="Ej. marca poco conocida"></div>' +
+            '<div><label class="lb">Modelo *</label><input id="o-modelo" placeholder="Escribe el modelo" aria-required="true" disabled></div>' +
             '<div><label class="lb">IMEI / serial</label><input id="o-imei" placeholder="Opcional"></div>' +
-            '<div><label class="lb">Marca</label><input id="o-marca" placeholder="Apple"></div>' +
-            '<div><label class="lb">Modelo</label><input id="o-modelo" placeholder="A2111"></div>' +
           "</div>" +
           '<label class="lb">Falla reportada</label>' +
           '<textarea id="o-falla" rows="2" placeholder="No enciende, pantalla rota…"></textarea>' +
@@ -557,11 +775,8 @@ async function vistaNueva() {
           "<h3><i class=\"ti ti-calendar\"></i> Taller</h3>" +
           '<div class="grid-2-in">' +
             '<div><label class="lb">Fecha prometida</label><input id="o-prometida" type="date"></div>' +
-            '<div><label class="lb">Técnico</label><select id="o-tecnico">' + opcionesTecnico("") + '</select></div>' +
           "</div>" +
           '<div id="o-pago-tecnico-wrap" class="oculto"><label class="lb">Pago al técnico</label><input id="o-pago-tecnico" type="number" inputmode="numeric" min="0" value="0"></div>' +
-          '<label class="lb">Prioridad</label>' +
-          '<select id="o-prioridad"><option value="normal">Normal</option><option value="urgente">Urgente</option></select>' +
           '<label class="lb">Notas internas</label>' +
           '<textarea id="o-notas" rows="2" placeholder="Observaciones, accesorios que deja…"></textarea>' +
         "</section>" +
@@ -576,6 +791,8 @@ async function vistaNueva() {
   montarDatalist(catalogo);
   montarBuscadorCliente($("#o-nombre"), $("#o-cliente-id"), $("#o-telefono"));
   conectarClaveEquipo("o");
+  conectarEquipoCascada("o", {});
+  conectarLimpiezaErrores($("#form-orden"));
   agregarFilaItem();
   conectarGastosOrden($("#gastos-orden"), []);
   $("#btn-add-gasto").addEventListener("click", function () {
@@ -1016,6 +1233,9 @@ async function guardarNuevaOrden(e) {
   var btn = $("#btn-crear");
   btn.disabled = true;
   try {
+    var tecnico = $("#o-tecnico").value;
+    if (!tecnico) campoObligatorio($("#o-tecnico"), "Selecciona el técnico asignado.");
+    var equipoOrden = leerEquipoOrden("o", true);
     var items = leerItems();
     if (!items.length) throw new Error("Agrega al menos un servicio.");
     items.forEach(function (i) {
@@ -1029,7 +1249,6 @@ async function guardarNuevaOrden(e) {
       if (g.monto < 0) throw new Error("Los gastos no pueden ser negativos.");
       if (g.monto > 0 && !g.descripcion) throw new Error("Escribe la descripción de cada gasto.");
     });
-    var tecnico = $("#o-tecnico").value;
     var pagoTecnico = tecnicoPaga(tecnico) ? num($("#o-pago-tecnico").value) : 0;
     if (pagoTecnico < 0) throw new Error("El pago al técnico no puede ser negativo.");
     var descuentoOrden = num($("#o-descuento").value);
@@ -1054,9 +1273,10 @@ async function guardarNuevaOrden(e) {
       cliente_id: Number($("#o-cliente-id").value) || null,
       cliente_nombre: $("#o-nombre").value,
       cliente_telefono: $("#o-telefono").value,
-      equipo: $("#o-equipo").value,
-      marca: $("#o-marca").value,
-      modelo: $("#o-modelo").value,
+      equipo: equipoOrden.equipo,
+      marca: equipoOrden.marca || "",
+      modelo: equipoOrden.modelo || "",
+      tipo_equipo: equipoOrden.tipo,
       imei: $("#o-imei").value,
       falla: $("#o-falla").value,
       tecnico: tecnico,
@@ -1267,6 +1487,11 @@ async function vistaOrden(params) {
             }).join("") : '<p class="mini-vacio">Sin movimientos.</p>') +
           "</div>" +
         "</section>" +
+
+        '<section class="box">' +
+          "<h3><i class=\"ti ti-pencil\"></i> Cambios de la orden</h3>" +
+          htmlAuditoriaOrden(d.auditoria) +
+        "</section>" +
       "</div>" +
 
       '<aside class="col-side">' +
@@ -1295,11 +1520,12 @@ async function vistaOrden(params) {
         '<section class="box">' +
           "<h3><i class=\"ti ti-device-mobile\"></i> Equipo</h3>" +
           '<div class="datos">' +
+            (o.tipo_equipo ? filaDato("Tipo de equipo", tipoEquipoLabel(o.tipo_equipo)) : "") +
             filaDato("Equipo", o.equipo) +
             (o.marca ? filaDato("Marca", o.marca) : "") +
             (o.modelo ? filaDato("Modelo", o.modelo) : "") +
             (o.imei ? filaDato("IMEI", o.imei, "mono") : "") +
-            (o.tecnico ? filaDato("Técnico", o.tecnico) : "") +
+            filaDato("Técnico", o.tecnico || "Sin asignar") +
             (o.fecha_prometida ? filaDato("Prometida", fdate(o.fecha_prometida)) : "") +
             (o.fecha_entregado ? filaDato("Entregado", fdatetime(o.fecha_entregado)) : "") +
             (o.garantia_hasta ? filaDato("Garantía hasta", fdate(o.garantia_hasta)) : "") +
@@ -1318,6 +1544,32 @@ async function vistaOrden(params) {
 
 function filaDato(label, valor, clase) {
   return '<div class="dato"><span>' + esc(label) + '</span><b class="' + (clase || "") + '">' + esc(valor) + "</b></div>";
+}
+
+function etiquetaCampoAuditoria(campo) {
+  if (campo === "tecnico") return "Técnico";
+  if (campo === "tipo_equipo") return "Tipo de equipo";
+  if (campo === "marca") return "Marca";
+  if (campo === "modelo") return "Modelo";
+  return campo || "Cambio";
+}
+
+function valorCampoAuditoria(campo, valor) {
+  if (valor == null || String(valor).trim() === "") return "Sin asignar";
+  if (campo === "tipo_equipo") return tipoEquipoLabel(valor);
+  return String(valor);
+}
+
+function htmlAuditoriaOrden(registros) {
+  if (!registros || !registros.length) return '<p class="mini-vacio">Sin cambios registrados.</p>';
+  return '<div class="timeline">' + registros.map(function (a) {
+    return '<div class="tl-item" style="--pc:#6b7280"><span class="tl-dot"></span>' +
+      "<div><b>" + esc(etiquetaCampoAuditoria(a.campo)) + "</b>" +
+      "<small>" + fdatetime(a.creado_en) + " · " +
+        esc(valorCampoAuditoria(a.campo, a.valor_anterior)) + " → " +
+        esc(valorCampoAuditoria(a.campo, a.valor_nuevo)) +
+      "</small></div></div>";
+  }).join("") + "</div>";
 }
 
 function mensajeWhatsApp(o) {
@@ -1797,20 +2049,24 @@ function modalGastoOrden(o, gasto) {
 }
 
 function modalEditar(o, cerrada) {
+  var tipoActual = o.tipo_equipo || "";
+  var placeholderTipo = tipoActual ? "Selecciona el tipo de equipo" : "Sin tipo (orden anterior)";
   abrirModal(
     "<h3>Editar orden #" + String(o.numero).padStart(4, "0") + "</h3>" +
     '<form id="form-editar" class="form-modal">' +
-      '<label class="lb">Equipo</label><input id="ed-equipo" value="' + esc(o.equipo) + '" required>' +
       '<div class="grid-2-in">' +
-        '<div><label class="lb">Marca</label><input id="ed-marca" value="' + esc(o.marca || "") + '"></div>' +
-        '<div><label class="lb">Modelo</label><input id="ed-modelo" value="' + esc(o.modelo || "") + '"></div>' +
+        '<div><label class="lb">Tipo de equipo</label><select id="ed-tipo-equipo">' + opcionesTipoEquipo(tipoActual, placeholderTipo) + '</select></div>' +
+        '<div><label class="lb">Marca</label><select id="ed-marca">' + opcionesMarca(tipoActual, o.marca || "") + '</select></div>' +
+        '<div id="ed-marca-otra-wrap" class="oculto"><label class="lb">Aclaración de marca (opcional)</label><input id="ed-marca-otra" placeholder="Ej. marca poco conocida"></div>' +
+        '<div><label class="lb">Modelo</label><input id="ed-modelo" value="' + esc(o.modelo || "") + '" placeholder="Escribe el modelo"></div>' +
         '<div><label class="lb">IMEI / serial</label><input id="ed-imei" value="' + esc(o.imei || "") + '"></div>' +
         (!cerrada ? '<div><label class="lb">Descuento</label><input id="ed-descuento" type="number" value="' + Number(o.descuento) + '"></div>' : "") +
-        '<div><label class="lb">Técnico</label><select id="ed-tecnico">' + opcionesTecnico(o.tecnico || "") + '</select></div>' +
+        '<div><label class="lb">Técnico</label><select id="ed-tecnico">' + opcionesTecnico(o.tecnico || "", { placeholder: o.tecnico ? "Selecciona un técnico" : "Sin asignar" }) + '</select></div>' +
         '<div><label class="lb">Garantía (días)</label><input id="ed-garantia" type="number" value="' + Number(o.garantia_dias) + '"></div>' +
         '<div><label class="lb">Fecha prometida</label><input id="ed-prometida" type="date" value="' + inputDate(o.fecha_prometida) + '"></div>' +
         '<div><label class="lb">Prioridad</label><select id="ed-prioridad"><option value="normal"' + (o.prioridad === "normal" ? " selected" : "") + ">Normal</option><option value=\"urgente\"" + (o.prioridad === "urgente" ? " selected" : "") + ">Urgente</option></select></div>" +
       "</div>" +
+      (!tipoActual ? '<p class="mini">Esta orden es anterior al tipo de equipo. Puedes conservar su marca y modelo actuales, o elegir un tipo para actualizarlos.</p>' : "") +
       (cerrada ? '<p class="mini">El total final se fijó al cerrar la orden. No se puede cambiar el descuento.</p>' : "") +
       '<div id="ed-pago-tecnico-wrap" class="' + (tecnicoPaga(o.tecnico) ? "" : "oculto") + '"><label class="lb">Pago al técnico</label><input id="ed-pago-tecnico" type="number" inputmode="numeric" min="0" value="' + Number(o.pago_tecnico || 0) + '"></div>' +
       claveEquipoHtml("ed", o.clave_tipo, o.clave_valor) +
@@ -1822,6 +2078,8 @@ function modalEditar(o, cerrada) {
     "</form>", "ancho"
   );
   conectarClaveEquipo("ed");
+  conectarEquipoCascada("ed", { marca: o.marca || "", modelo: o.modelo || "" });
+  conectarLimpiezaErrores($("#form-editar"));
   $("#ed-tecnico").addEventListener("change", function () {
     actualizarPagoTecnico("#ed-tecnico", "#ed-pago-tecnico-wrap", "#ed-pago-tecnico");
   });
@@ -1841,14 +2099,23 @@ function modalEditar(o, cerrada) {
         throw new Error("Marca el patrón o escribe la contraseña del equipo.");
       }
       var tecnico = $("#ed-tecnico").value;
+      if (!tecnico && o.tecnico) campoObligatorio($("#ed-tecnico"), "Selecciona el técnico asignado.");
+      var equipoOrden = leerEquipoOrden("ed", !!o.tipo_equipo);
       var pagoTecnico = tecnicoPaga(tecnico) ? num($("#ed-pago-tecnico").value) : 0;
       if (pagoTecnico < 0) throw new Error("El pago al técnico no puede ser negativo.");
+      var cambioEquipo = (equipoOrden.tipo || "") !== (o.tipo_equipo || "") ||
+        (equipoOrden.marca || "") !== (o.marca || "") ||
+        (equipoOrden.modelo || "") !== (o.modelo || "");
+      var sinEstructura = !equipoOrden.tipo && !equipoOrden.marca && !equipoOrden.modelo;
+      var equipoGuardar = (o.equipo && (sinEstructura || (!o.tipo_equipo && !cambioEquipo)))
+        ? o.equipo
+        : equipoOrden.equipo;
       var campos = {
-        equipo: $("#ed-equipo").value,
-        marca: $("#ed-marca").value,
-        modelo: $("#ed-modelo").value,
+        equipo: equipoGuardar,
+        marca: equipoOrden.marca || (o.marca === "" ? "" : null),
+        modelo: equipoOrden.modelo || (o.modelo === "" ? "" : null),
         imei: $("#ed-imei").value,
-        tecnico: tecnico,
+        tecnico: tecnico || null,
         pago_tecnico: pagoTecnico,
         garantia_dias: $("#ed-garantia").value,
         fecha_prometida: $("#ed-prometida").value || null,
@@ -1857,6 +2124,9 @@ function modalEditar(o, cerrada) {
         diagnostico: $("#ed-diagnostico").value,
         notas: $("#ed-notas").value
       };
+      if ((equipoOrden.tipo || "") !== (o.tipo_equipo || "")) {
+        campos.tipo_equipo = equipoOrden.tipo || null;
+      }
       if (!cerrada) campos.descuento = $("#ed-descuento").value;
       if (clave.tipo || o.clave_tipo || o.clave_valor) {
         campos.clave_tipo = clave.tipo;

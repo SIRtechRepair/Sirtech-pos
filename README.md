@@ -27,6 +27,7 @@ HTML + JavaScript puro, sin frameworks ni build. La base de datos vive en Supaba
 - ✅ Módulo de equipos para repuestos, venta de piezas y uso de piezas en reparaciones — requiere `sql/32_repuestos_donantes.sql`
 - ✅ Estado automático de equipos (`vendido` / `por_pagar`) y gastos editables en la venta — requiere `sql/36_estado_equipos_gastos_venta.sql`
 - ✅ Equipo recibido en parte de pago como cuota inicial, con registro automático en inventario y detalle en contrato — requiere `sql/37_permuta_equipo.sql`
+- ✅ Tipo de equipo, marca y modelo en cascada para órdenes de reparación, con técnico obligatorio y auditoría de cambios — requiere `sql/38_ordenes_tipo_equipo_auditoria.sql`
 - ✅ Publicado en GitHub Pages: <https://sirtechrepair.github.io/Sirtech-pos/>
 
 ---
@@ -71,6 +72,7 @@ En **Supabase → SQL Editor**, ejecuta los archivos **en este orden**:
 | 25 | `sql/32_repuestos_donantes.sql` | Equipos para repuestos, piezas, ventas externas y uso interno en reparaciones |
 | 26 | `sql/36_estado_equipos_gastos_venta.sql` | Estados automáticos de equipos (`vendido` / `por_pagar`) y desglose de gastos de la venta |
 | 27 | `sql/37_permuta_equipo.sql` | Equipo recibido en parte de pago: pago inicial, inventario automático y detalle en contrato |
+| 28 | `sql/38_ordenes_tipo_equipo_auditoria.sql` | Tipo de equipo en órdenes y auditoría de cambios de técnico, tipo, marca y modelo |
 
 Cada archivo abre y cierra su propia transacción: si algo falla, no deja datos a medias.
 
@@ -262,6 +264,8 @@ insert into public.servicios (nombre) values ('NOMBRE DEL SERVICIO');
 - También se puede ajustar el stock actual: si sube se crea un lote de ajuste; si baja se consumen los lotes más antiguos.
 
 ### Reparaciones
+- **Nueva orden**: el **técnico asignado** es obligatorio y se elige al inicio, junto a la prioridad. El **tipo de equipo** es obligatorio; al elegirlo se habilita la **marca** correspondiente y luego el **modelo** manual. Requiere `sql/38_ordenes_tipo_equipo_auditoria.sql`.
+- **Edición de orden**: técnico, tipo de equipo, marca y modelo se pueden cambiar desde **Editar**. Los cambios de esos cuatro campos quedan en la auditoría de la orden. Las órdenes antiguas sin tipo se conservan y se pueden clasificar al editarlas.
 - **Clave del equipo**: al crear la orden se puede registrar un patrón (tocando los puntos en orden) o una contraseña/PIN. Se muestra en el detalle con opción de ver u ocultar. Requiere `sql/26_claves_ordenes.sql`.
 - **Cierre de órdenes**: al pasar a **Cancelado** o **No reparable** se abre un modal para cobrar un diagnóstico (0 por defecto) y decidir si se devuelven los abonos. La orden queda con saldo $0 y sale de la cartera. Requiere `sql/28_cierre_ordenes.sql`.
 - **Limpieza histórica**: `sql/29_limpieza_cierres.sql` deja las órdenes viejas cerradas con saldo $0; `sql/31_canceladas_cero.sql` deja todas las canceladas en $0 y registra la devolución de sus abonos. Las no reparables conservan el diagnóstico que se les haya definido.

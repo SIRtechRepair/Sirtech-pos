@@ -60,6 +60,7 @@ input[type=number] { -moz-appearance: textfield; }
 input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
 .oculto { display: none !important; }
+.campo-invalido, .campo-invalido:focus { border-color: var(--rojo) !important; box-shadow: 0 0 0 3px rgba(248, 113, 113, .18) !important; }
 .mono { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .der { text-align: right; }
 .block { display: block; }
