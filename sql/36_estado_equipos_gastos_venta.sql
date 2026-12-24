@@ -103,10 +103,6 @@ as $$
 declare
   v_saldo numeric(12,2);
 begin
-  if new.estado is not distinct from old.estado then
-    return new;
-  end if;
-
   select v.saldo
     into v_saldo
     from public.equipo_ventas v
