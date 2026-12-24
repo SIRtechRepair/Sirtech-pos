@@ -716,6 +716,12 @@ async function modalVentaEq() {
         unidades.map(function (u) {
           return '<option value="' + u.id + '">' + esc(u.modelo) + " · " + esc(u.ram || "") + " " + esc(u.almacenamiento || "") + " · IMEI " + esc(u.imei_1 || u.imei || "—") + "</option>";
         }).join("") + "</select>" +
+      '<div id="ev-gastos-inv" class="gastos-caja oculto" style="margin-top:10px">' +
+        '<div class="gastos-head"><label class="lb">Gastos registrados en el inventario</label>' +
+          '<b id="ev-gastos-inv-total" class="mono">$0</b></div>' +
+        '<div id="ev-gastos-inv-lista" class="gastos-lista"></div>' +
+        '<p class="mini-nota" style="margin:10px 0 0">Se cargan automáticamente en el campo Gastos. Puedes ajustar ese total si agregas gastos adicionales a la venta.</p>' +
+      "</div>" +
       '<label class="lb">Tipo de pago</label>' +
       '<select id="ev-tipo"><option value="contado">Contado</option><option value="cuotas">A cuotas</option></select>' +
       '<div class="grid-2-in">' +
@@ -994,18 +1000,57 @@ async function modalVentaEq() {
   aplicarReglaVenta();
   toggleFinanciacion();
 
+  function pintarGastosInventarioVenta(u) {
+    var caja = $("#ev-gastos-inv");
+    if (!caja) return;
+    if (!u) {
+      caja.classList.add("oculto");
+      $("#ev-gastos-inv-lista").innerHTML = "";
+      $("#ev-gastos-inv-total").textContent = "$0";
+      return;
+    }
+    var gastos = gastosDeUnidad(u);
+    caja.classList.remove("oculto");
+    $("#ev-gastos-inv-total").textContent = cop(totalGastosUnidad(u));
+    $("#ev-gastos-inv-lista").innerHTML = gastos.length
+      ? gastos.map(function (g) {
+          return '<div class="res-linea mini"><span>' + esc(g.descripcion || "Gasto") + "</span>" +
+            '<b class="mono">' + cop(g.valor) + "</b></div>";
+        }).join("")
+      : '<p class="mini-vacio">Sin gastos registrados en el inventario.</p>';
+  }
+
   $("#ev-unidad").addEventListener("change", function () {
     var sel = this.value;
     var u = unidades.find(function (x) { return String(x.id) === sel; });
-    if (!u) return;
+    if (!u) {
+      $("#ev-equipo").value = "";
+      $("#ev-cpu").value = "";
+      $("#ev-ram").value = "";
+      $("#ev-almac").value = "";
+      $("#ev-vendedor").value = "";
+      $("#ev-costo").value = 0;
+      $("#ev-total").value = 0;
+      $("#ev-gastos").value = 0;
+      $("#ev-origen").value = "SNEIDER";
+      setDeQuien("ev-dequien", "SNEIDER");
+      pintarGastosInventarioVenta(null);
+      aplicarReglaVenta();
+      eqAccModoOrigen();
+      eqAccPintarTotales();
+      return;
+    }
     $("#ev-equipo").value = u.modelo || "";
     $("#ev-cpu").value = u.cpu || "";
     $("#ev-ram").value = u.ram || "";
     $("#ev-almac").value = u.almacenamiento || "";
-    $("#ev-costo").value = costoTotalUnidad(u);
+    $("#ev-vendedor").value = u.vendor_name || "";
+    $("#ev-costo").value = Number(u.costo || 0);
+    $("#ev-gastos").value = totalGastosUnidad(u);
     $("#ev-total").value = Number(u.precio_sugerido || 0);
     $("#ev-origen").value = u.origen || "SNEIDER";
     setDeQuien("ev-dequien", u.de_quien_es || "SNEIDER");
+    pintarGastosInventarioVenta(u);
     aplicarReglaVenta();
     eqAccModoOrigen();
     eqAccPintarTotales();
@@ -1323,6 +1368,9 @@ async function modalDetalleEq(v) {
         '<button type="button" class="btn btn-sm" id="eq-wa"><i class="ti ti-brand-whatsapp"></i> Informar por WhatsApp</button></div>' : "") +
       '<div class="datos" style="margin-top:10px">' +
         filaDato("Fecha de venta", fdate(v.fecha)) +
+        filaDato("Costo", cop(v.costo || 0)) +
+        filaDato("Gastos", cop(v.gastos || 0)) +
+        filaDato("Envío", cop(v.envio || 0)) +
         filaDato("Primer pago", v.primer_pago ? fdate(v.primer_pago) : "—") +
         filaDato("Día límite", v.dia_limite || 5) +
         filaDato("Cuotas", v.numero_cuotas || 0) +
