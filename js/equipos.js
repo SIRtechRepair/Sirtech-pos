@@ -1670,7 +1670,7 @@ function modalEditarVentaEq(v) {
       if (num($("#ve-costo").value) < 0 || num($("#ve-envio").value) < 0) {
         throw new Error("El costo y el envío no pueden ser negativos.");
       }
-      await db(sb.from("equipo_ventas").update({
+      var cambios = {
         fecha: $("#ve-fecha").value ? $("#ve-fecha").value + "T12:00:00" : v.fecha,
         equipo: $("#ve-equipo").value.trim(),
         comprador: $("#ve-comprador").value.trim() || null,
@@ -1690,7 +1690,17 @@ function modalEditarVentaEq(v) {
         origen: $("#ve-origen").value,
         de_quien_es: $("#ve-dequien").value || null,
         notas: $("#ve-notas").value.trim() || null
-      }).eq("id", v.id));
+      };
+      var faltaMigracion = false;
+      try {
+        await db(sb.from("equipo_ventas").update(cambios).eq("id", v.id));
+      } catch (errUpd) {
+        // Compatibilidad mientras no se ejecute sql/36: guardar el total sin el desglose.
+        if (!/gastos_detalle/i.test(errorDe(errUpd))) throw errUpd;
+        delete cambios.gastos_detalle;
+        await db(sb.from("equipo_ventas").update(cambios).eq("id", v.id));
+        faltaMigracion = true;
+      }
 
       if (diaNuevo !== Number(v.dia_limite || 5)) {
         await db(sb.rpc("aplicar_dia_limite", { p_venta_id: v.id, p_dia: diaNuevo }));
@@ -1703,6 +1713,7 @@ function modalEditarVentaEq(v) {
       });
 
       if (syncErr) toast("Venta actualizada, pero no se actualizó el inventario: " + syncErr, "error");
+      else if (faltaMigracion) toast("Venta actualizada, pero falta ejecutar sql/36 para guardar el detalle de gastos.", "error");
       else toast("Venta actualizada");
       pintarEquipos();
       modalDetalleEq(v);
