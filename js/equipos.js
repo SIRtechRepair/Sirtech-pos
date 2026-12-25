@@ -203,6 +203,14 @@ function eqEstadoOpcionesUnidad(actual, todas) {
   }).join("");
 }
 
+var ESTADOS_UNIDAD_EN_STOCK = ["disponible", "en_reparacion", "consignacion"];
+
+/* Unidad que debe aparecer en el inventario: está en stock y no tiene
+   una venta activa (aunque su estado haya quedado desactualizado). */
+function unidadEnStockEq(u) {
+  return !!u && ESTADOS_UNIDAD_EN_STOCK.indexOf(u.estado) > -1 && !u._ventaActiva;
+}
+
 function errorEquipo(e) {
   if (e && (e.code === "23505" || /duplicate key|llave duplicada/i.test(String(e.message || e.details || "")))) {
     return "Ya existe un equipo con ese IMEI 1.";
@@ -513,7 +521,7 @@ async function pintarEquipos() {
         });
       }
       zona.innerHTML = htmlInvEq(unidades);
-      conectarInvEq(unidades);
+      conectarInvEq(unidades.filter(unidadEnStockEq));
     } else {
       var buildVentas = function () {
         var qv = sb.from("v_equipo_ventas").select("*").order("fecha", { ascending: false });
@@ -660,9 +668,7 @@ async function sincronizarUnidadVenta(v) {
 
 /* ---------------- Inventario ---------------- */
 function htmlInvEq(unidades) {
-  var enStock = unidades.filter(function (u) {
-    return ["disponible", "en_reparacion", "consignacion"].indexOf(u.estado) > -1;
-  });
+  var enStock = unidades.filter(unidadEnStockEq);
   var costo = enStock.reduce(function (s, u) { return s + costoTotalUnidad(u); }, 0);
   var gastos = enStock.reduce(function (s, u) { return s + totalGastosUnidad(u); }, 0);
   var precio = enStock.reduce(function (s, u) { return s + Number(u.precio_sugerido || 0); }, 0);
@@ -672,7 +678,7 @@ function htmlInvEq(unidades) {
       kpi("Costo inventario", cop(costo), "ti-coin") +
       kpi("Gastos", cop(gastos), "ti-receipt") +
       kpi("Precio esperado", cop(precio), "ti-tag") +
-      kpi("En reparación", unidades.filter(function (u) { return u.estado === "en_reparacion"; }).length, "ti-tool") +
+      kpi("En reparación", enStock.filter(function (u) { return u.estado === "en_reparacion"; }).length, "ti-tool") +
       kpi("Por pagar", porPagar, "ti-credit-card", porPagar ? "rojo" : "") +
     "</div>" +
     '<div class="box">' +
@@ -681,7 +687,7 @@ function htmlInvEq(unidades) {
       '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>IMEI 1</th><th>IMEI 2</th><th>S/N</th><th>Modelo</th>' +
         '<th>RAM / Alm.</th><th class="der">Costo</th><th class="der">Gastos</th><th class="der">Costo total</th>' +
         '<th class="der">Precio</th><th>Estado</th><th>Origen</th><th>De quién</th><th></th></tr></thead><tbody>' +
-        (unidades.length ? unidades.map(function (u) {
+        (enStock.length ? enStock.map(function (u) {
           var imei1 = u.imei_1 || u.imei;
           var ramAlm = [u.ram, u.almacenamiento].filter(Boolean).join(" · ") || "—";
           return "<tr><td class=\"mono\">" + esc(imei1 || "—") + "</td><td class=\"mono\">" + esc(u.imei_2 || "—") + "</td>" +
