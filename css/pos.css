@@ -91,8 +91,13 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
 .btn-ghost:hover { border-color: var(--g); color: var(--g); }
 .btn-sm.btn-ghost { height: 34px; font-size: 13px; }
 .btn-ghost i { font-size: 17px; }
+.btn-ghost.btn-peligro { border-color: rgba(248, 113, 113, .45); color: var(--rojo); }
+.btn-ghost.btn-peligro:hover { border-color: var(--rojo); color: var(--rojo); background: rgba(248, 113, 113, .08); }
+.btn-ghost.btn-peligro i { font-size: 16px; }
+.modal-acciones .btn-peligro { margin-right: auto; }
 .x { background: none; border: none; color: #777; padding: 4px 6px; border-radius: 6px; }
 .x:hover { color: var(--rojo); background: rgba(248, 113, 113, .1); }
+.x.x-peligro { color: #b97777; }
 
 /* ---------- login ---------- */
 .login-wrap {
@@ -313,6 +318,16 @@ main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 70px; }
 .tabla-ordenes .total { color: #b9b9b9; }
 .tabla-ordenes .chev { color: #666; width: 26px; }
 .tabla-ordenes .fecha { white-space: nowrap; }
+
+/* Inventario de equipos: columna de acciones siempre visible al desplazar */
+.tabla-inv-eq tbody tr { transition: background .12s; }
+.tabla-inv-eq tbody tr:hover { background: #191919; }
+.tabla-inv-eq .col-acciones {
+  position: sticky; right: 0; background: var(--card);
+}
+.tabla-inv-eq th.col-acciones { z-index: 1; }
+.tabla-inv-eq td.col-acciones { box-shadow: -8px 0 10px -8px rgba(0, 0, 0, .85); }
+.tabla-inv-eq tbody tr:hover td.col-acciones { background: #191919; }
 .tag { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; background: rgba(251, 191, 36, .12); color: var(--amar); border: 1px solid rgba(251, 191, 36, .3); }
 .tag-serv { background: rgba(124, 252, 0, .1); color: var(--g); border-color: rgba(124, 252, 0, .3); }
 .tag-warn { font-size: 11px; color: var(--amar); white-space: nowrap; }

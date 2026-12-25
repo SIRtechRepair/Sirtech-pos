@@ -649,6 +649,21 @@ async function eliminarVentaEq(v) {
   } catch (err) { toast(errorDe(err), "error"); }
 }
 
+async function eliminarUnidadEq(u) {
+  if (!u) return;
+  if (u._ventaActiva) {
+    toast("No se puede eliminar: el equipo tiene una venta activa.", "error");
+    return;
+  }
+  if (!confirm("¿Eliminar el equipo " + (u.modelo || "") + " del inventario?\nTambién se borrarán sus gastos registrados.")) return;
+  try {
+    await db(sb.from("equipos_unidades").delete().eq("id", u.id));
+    cerrarModal();
+    toast("Equipo eliminado");
+    pintarEquipos();
+  } catch (err) { toast(errorDe(err), "error"); }
+}
+
 /* Mantiene origen y propietario del inventario alineados con la venta.
    El estado (vendido/por_pagar) lo controla la base de datos según los pagos.
    Devuelve null si todo salió bien o el mensaje de error. */
@@ -684,9 +699,9 @@ function htmlInvEq(unidades) {
     '<div class="box">' +
       '<div class="box-head"><h3><i class="ti ti-device-mobile"></i> Inventario de equipos</h3>' +
         '<button class="btn btn-sm" id="eq-nuevo"><i class="ti ti-plus"></i> Nuevo equipo</button></div>' +
-      '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>IMEI 1</th><th>IMEI 2</th><th>S/N</th><th>Modelo</th>' +
+      '<div class="tabla-wrap"><table class="tabla tabla-inv-eq"><thead><tr><th>IMEI 1</th><th>IMEI 2</th><th>S/N</th><th>Modelo</th>' +
         '<th>RAM / Alm.</th><th class="der">Costo</th><th class="der">Gastos</th><th class="der">Costo total</th>' +
-        '<th class="der">Precio</th><th>Estado</th><th>Origen</th><th>De quién</th><th></th></tr></thead><tbody>' +
+        '<th class="der">Precio</th><th>Estado</th><th>Origen</th><th>De quién</th><th class="col-acciones"></th></tr></thead><tbody>' +
         (enStock.length ? enStock.map(function (u) {
           var imei1 = u.imei_1 || u.imei;
           var ramAlm = [u.ram, u.almacenamiento].filter(Boolean).join(" · ") || "—";
@@ -698,9 +713,9 @@ function htmlInvEq(unidades) {
             '<td class="der mono">' + cop(costoTotalUnidad(u)) + "</td>" +
             '<td class="der mono">' + cop(u.precio_sugerido) + "</td>" +
             "<td>" + esc(estadoUnidadInfo(u.estado).n) + "</td><td>" + esc(u.origen) + "</td><td>" + esc(etiquetaDeQuien(u.de_quien_es)) + "</td>" +
-            '<td class="der"><span class="acciones-item">' +
-              '<button class="x" data-editar-eq="' + u.id + '" title="Editar"><i class="ti ti-pencil"></i></button>' +
-              (u._ventaActiva ? "" : '<button class="x" data-borrar-unidad="' + u.id + '" title="Eliminar equipo"><i class="ti ti-trash"></i></button>') +
+            '<td class="der col-acciones"><span class="acciones-item">' +
+              '<button class="x" data-editar-eq="' + u.id + '" title="Editar" aria-label="Editar equipo"><i class="ti ti-pencil"></i></button>' +
+              '<button class="x x-peligro" data-borrar-unidad="' + u.id + '" title="Eliminar equipo" aria-label="Eliminar equipo"><i class="ti ti-trash"></i></button>' +
             "</span></td></tr>";
         }).join("") : '<tr><td colspan="13">' + vacio("Sin equipos en inventario.", "ti-device-mobile") + "</td></tr>") +
       "</tbody></table></div></div>";
@@ -715,19 +730,9 @@ function conectarInvEq(unidades) {
     });
   });
   $$("[data-borrar-unidad]").forEach(function (b) {
-    b.addEventListener("click", async function () {
+    b.addEventListener("click", function () {
       var u = (unidades || []).find(function (x) { return String(x.id) === String(b.dataset.borrarUnidad); });
-      if (!u) return;
-      if (u._ventaActiva) {
-        toast("No se puede eliminar: el equipo tiene una venta activa.", "error");
-        return;
-      }
-      if (!confirm("¿Eliminar el equipo " + u.modelo + " del inventario?")) return;
-      try {
-        await db(sb.from("equipos_unidades").delete().eq("id", u.id));
-        toast("Equipo eliminado");
-        pintarEquipos();
-      } catch (err) { toast(errorDe(err), "error"); }
+      if (u) eliminarUnidadEq(u);
     });
   });
 }
@@ -765,13 +770,18 @@ function modalEditarEquipo(u) {
       '<div class="gastos-total mini">Costo total (costo + gastos): <b data-costo-total>$0</b></div>' +
       (estadoBloqueado ? '<p class="mini-nota">El estado de este equipo se calcula automáticamente según los pagos de su venta: Pagado = Vendido; con saldo = Por pagar.</p>' : "") +
       '<label class="lb">Notas</label><input id="ee-notas" value="' + esc(u.notas || "") + '">' +
-      '<div class="modal-acciones"><button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
+      '<div class="modal-acciones">' +
+        (estadoBloqueado ? "" : '<button type="button" class="btn-ghost btn-peligro" id="eq-eliminar"><i class="ti ti-trash"></i> Eliminar equipo</button>') +
+        '<button type="button" class="btn-ghost" data-cerrar>Cancelar</button>' +
         '<button type="submit" class="btn"><i class="ti ti-device-floppy"></i> Guardar</button></div>' +
     "</form>", "ancho"
   );
   var form = $("#form-eq-edit");
   conectarGastosForm(form, gastosDeUnidad(u));
   actualizarResumenGastos(form);
+  if ($("#eq-eliminar")) {
+    $("#eq-eliminar").addEventListener("click", function () { eliminarUnidadEq(u); });
+  }
 
   form.addEventListener("submit", async function (e) {
     e.preventDefault();
